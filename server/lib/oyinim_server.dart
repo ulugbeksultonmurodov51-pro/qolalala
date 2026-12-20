@@ -3,6 +3,7 @@ library;
 export 'src/admin.dart';
 
 export 'src/bot.dart';
+export 'src/break_bot.dart';
 export 'src/context.dart';
 export 'src/hub.dart';
 export 'src/rooms.dart';

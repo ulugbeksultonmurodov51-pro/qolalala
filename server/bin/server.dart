@@ -63,6 +63,7 @@ Future<void> main() async {
           token: botToken,
           publicUrl: publicUrl,
           botUsername: botUsername,
+          appShortName: appShortName,
           db: store,
           adminIds: adminIds,
         )
@@ -129,6 +130,7 @@ Future<void> main() async {
     playPresence.dispose();
     store.dispose();
     bot?.uno?.dispose();
+    bot?.breakBot?.dispose();
     await hub.closeAll();
     await server.close(force: true);
     exit(0);

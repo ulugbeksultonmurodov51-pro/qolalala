@@ -66,6 +66,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
   final _left = ValueNotifier<String?>(null);
   final _undoBy = ValueNotifier<String?>(null);
   bool _leaving = false;
+  bool _rejoining = false;
 
   String get _uid => _server.myUid;
   String get _code => widget.code;
@@ -94,6 +95,19 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
     _left.dispose();
     _undoBy.dispose();
     super.dispose();
+  }
+
+  /// Kutish xonasida aloqa uzilib qaytdi: server chiqarib qo'ygan — qayta kiramiz.
+  Future<void> _rejoin() async {
+    if (_rejoining) return;
+    _rejoining = true;
+    try {
+      await _server.call('play.join', {'code': _code});
+    } catch (e) {
+      if (mounted && !_leaving) setState(() => _error = '$e');
+    } finally {
+      _rejoining = false;
+    }
   }
 
   /// Orqaga bosilishi bilan serverga aytamiz (ekran yopilish animatsiyasini kutmasdan) —
@@ -135,6 +149,10 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
       return;
     }
     if (!(d['players'] as Map? ?? const {}).containsKey(_uid)) {
+      if (d['state'] == 'lobby' && _match == null && _error == null) {
+        _rejoin();
+        return;
+      }
       // Aloqam uzoq uzilib qolgan — server meni chiqib ketgan deb hisoblagan
       setState(() {
         _error = "Aloqa uzilib qolgani uchun o'yin tugadi";
@@ -256,6 +274,16 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
     final raw = Map<String, dynamic>.from(d['players'] as Map);
     final ready = raw[_uid]?['ready'] == true;
     final isHost = d['host'] == _uid;
+    // Guruhdagi /break: ikki kishi oldindan ma'lum, 1-raund o'zi boshlanadi
+    final only = d['only'] as Map?;
+    final auto = only != null && d['round'] == 1;
+    final seats = only?.length ?? kind.maxPlayers;
+    final absent = [
+      for (final e in (only ?? const {}).entries)
+        if (!raw.containsKey(e.key)) '${e.value}',
+    ];
+    String emptySeat(int k) =>
+        k - players.length < absent.length ? absent[k - players.length] : "Bo'sh joy";
     const colors = [Color(0xFF5CFF8A), Color(0xFFFF8A65), Color(0xFFBA68C8), Color(0xFF4FC3F7)];
 
     return ListView(
@@ -263,13 +291,15 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
       children: [
         const GlowText('Kutish xonasi', size: 26, color: Colors.white),
         const SizedBox(height: 6),
-        const Text(
-          "Hamma «Tayyorman» ni bosgach, o'yin boshlanadi",
+        Text(
+          auto
+              ? "Raqibingiz kirishi bilan o'yin o'zi boshlanadi"
+              : "Hamma «Tayyorman» ni bosgach, o'yin boshlanadi",
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white70),
+          style: const TextStyle(color: Colors.white70),
         ),
         const SizedBox(height: 18),
-        for (var k = 0; k < kind.maxPlayers; k++)
+        for (var k = 0; k < seats; k++)
           Container(
             margin: const EdgeInsets.symmetric(vertical: 5),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -287,7 +317,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
                   child: Text(
                     k < players.length
                         ? '${players[k].$2}${players[k].$1 == _uid ? ' (siz)' : ''}'
-                        : "Bo'sh joy",
+                        : emptySeat(k),
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: k < players.length ? Colors.white : Colors.white30,
@@ -295,7 +325,13 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
                     ),
                   ),
                 ),
-                if (k < players.length)
+                if (auto)
+                  Text(k < players.length ? '✓ Kirdi' : 'kutilmoqda…',
+                      style: TextStyle(
+                          color: k < players.length ? const Color(0xFF66BB6A) : Colors.white38,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800))
+                else if (k < players.length)
                   raw[players[k].$1]?['ready'] == true
                       ? const Text('✓ Tayyor', style: TextStyle(color: Color(0xFF66BB6A), fontWeight: FontWeight.w800))
                       : const Text('kutilmoqda…', style: TextStyle(color: Colors.white38, fontSize: 12)),
@@ -303,7 +339,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
             ),
           ),
         const SizedBox(height: 18),
-        if (isHost) ...[
+        if (isHost && only == null) ...[
           GameButton(
             key: const ValueKey('invite'),
             label: "Do'stni taklif qilish",
@@ -313,19 +349,20 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
           ),
           const SizedBox(height: 10),
         ],
-        GameButton(
-          key: const ValueKey('ready'),
-          label: ready ? 'Tayyorman ✓ (bekor qilish)' : 'Tayyorman',
-          icon: ready ? Icons.check_circle_rounded : Icons.play_arrow_rounded,
-          colors: ready
-              ? const [Color(0xFF66BB6A), Color(0xFF2E7D32)]
-              : const [Color(0xFFFFC233), Color(0xFFFF6A3D)],
-          onPressed: () {
-            HapticFeedback.selectionClick();
-            _call('play.ready', {'ready': !ready});
-          },
-        ),
-        if (players.length < 2)
+        if (!auto)
+          GameButton(
+            key: const ValueKey('ready'),
+            label: ready ? 'Tayyorman ✓ (bekor qilish)' : 'Tayyorman',
+            icon: ready ? Icons.check_circle_rounded : Icons.play_arrow_rounded,
+            colors: ready
+                ? const [Color(0xFF66BB6A), Color(0xFF2E7D32)]
+                : const [Color(0xFFFFC233), Color(0xFFFF6A3D)],
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              _call('play.ready', {'ready': !ready});
+            },
+          ),
+        if (!auto && players.length < 2)
           const Padding(
             padding: EdgeInsets.only(top: 12),
             child: Text("Boshlash uchun kamida 2 kishi kerak",

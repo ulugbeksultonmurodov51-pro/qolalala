@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart';
 
+import 'break_bot.dart';
 import 'store.dart';
 import 'uno/uno_bot.dart';
 
@@ -22,6 +23,9 @@ class TelegramBot {
   /// Guruhlardagi UNO (bot nomi ma'lum bo'lsa).
   late final UnoBot? uno;
 
+  /// Guruhlarda /break: o'yin va raqib tanlash.
+  late final BreakBot? breakBot;
+
   /// Botga kirganlar shu yerda saqlanadi (`botusers/<id>`).
   final Store? db;
 
@@ -32,10 +36,23 @@ class TelegramBot {
     required this.token,
     required this.publicUrl,
     String? botUsername,
+    String appShortName = '',
     this.db,
     this.adminIds = const {},
   }) {
     uno = botUsername == null ? null : UnoBot(api: _call, botUsername: botUsername);
+    final store = db;
+    // Token "<bot id>:<maxfiy qism>" ko'rinishida
+    final botId = int.tryParse(token.split(':').first);
+    breakBot = botUsername == null || store == null || botId == null
+        ? null
+        : BreakBot(
+            api: _call,
+            botId: botId,
+            botUsername: botUsername,
+            appShortName: appShortName,
+            db: store,
+          );
   }
 
   /// Webhook manzilini taxmin qilib bo'lmasligi uchun tokendan yasalgan maxfiy qism.
@@ -84,10 +101,11 @@ class TelegramBot {
         {'command': 'help', 'description': "Qanday o'ynaladi"},
       ],
     });
-    // Guruhlarda — UNO buyruqlari
+    // Guruhlarda — /break va UNO buyruqlari
     await _call('setMyCommands', {
       'scope': {'type': 'all_group_chats'},
       'commands': [
+        {'command': 'break', 'description': "O'yin va raqibni tanlab o'ynash"},
         {'command': 'start_uno', 'description': 'UNO o\'yinini ochish'},
         {'command': 'start', 'description': 'Yig\'ilganlar bilan UNO\'ni boshlash'},
         {'command': 'leave_uno', 'description': 'O\'yindan chiqish'},
@@ -118,11 +136,15 @@ class TelegramBot {
       final msg = update['message'] as Map<String, dynamic>?;
       final callback = update['callback_query'] as Map<String, dynamic>?;
       if (callback != null) {
-        await uno?.onCallback(callback);
+        if ((callback['data'] as String? ?? '').startsWith('brk:')) {
+          await breakBot?.onCallback(callback);
+        } else {
+          await uno?.onCallback(callback);
+        }
       } else if (msg != null) {
         final type = (msg['chat'] as Map?)?['type'];
         if (type == 'group' || type == 'supergroup') {
-          await uno?.onGroupMessage(msg);
+          if (await breakBot?.onGroupMessage(msg) != true) await uno?.onGroupMessage(msg);
         } else {
           await _onMessage(msg);
         }
@@ -159,6 +181,8 @@ class TelegramBot {
         chatId,
         "🎮 <b>Qanday o'ynaladi</b>\n\n"
         "• «O'ynash» tugmasini bosing — o'yinni tanlang va kompyuterga qarshi o'ynang\n"
+        "• ⚔️ <b>Guruhda</b> — botni guruhga admin qiling va /break yozing: "
+        "o'yinni va raqibni tanlaysiz\n"
         "• 🃏 <b>UNO</b> — botni guruhga qo'shing va /start_uno yozing. "
         "Kartalaringiz shu yerga, shaxsiy xabarga keladi",
       );

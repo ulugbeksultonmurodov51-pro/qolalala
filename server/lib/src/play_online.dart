@@ -23,6 +23,8 @@ const kTurnGames = {'chess', 'checkers'};
 ///   players: {uid: {name, order, ready}}, moves: [yurish matni, ...],
 ///   startAt, serverNow, left (chiqib ketgan o'yinchi),
 ///   undoBy (yurishni qaytarishni so'ragan o'yinchi), undoNo (rad etilgan payt),
+///   only: {uid: ism} — guruhdagi /break xonasi: faqat shu ikki kishi kiradi va 1-raund
+///   ikkalasi kirishi bilan o'zi boshlanadi ([createDuel]),
 ///   away: [uid, ...] — o'yin paytida aloqasi uzilganlar ([PlayPresence])
 ///
 /// Navbatli o'yinlarda server faqat navbat tartibini tekshiradi va yurishni
@@ -62,6 +64,22 @@ Object? _create(Ctx c, Map<String, dynamic> p, Set<String> adminIds) {
   return {'code': code};
 }
 
+/// Guruhda /break bilan tanlangan ikki kishi uchun xona. Kodini qaytaradi.
+String createDuel(Store db, {required String game, required Map<String, String> players}) {
+  final code = db.newCode(kPlay);
+  db.set('$kPlay/$code', {
+    'code': code,
+    'game': game,
+    'host': players.keys.first,
+    'state': 'lobby',
+    'round': 1,
+    'only': players,
+    'players': <String, dynamic>{},
+    'moves': <String>[],
+  });
+  return code;
+}
+
 Map<String, dynamic> _room(Ctx c, Map<String, dynamic> p) =>
     c.db.require('$kPlay/${pCode(p)}', 'Xona topilmadi yoki yopilgan');
 
@@ -86,11 +104,16 @@ Object? _join(Ctx c, Map<String, dynamic> p) {
   if (players.containsKey(c.uid)) {
     (players[c.uid] as Map)['name'] = c.name;
   } else {
+    final only = d['only'] as Map?;
+    if (only != null && !only.containsKey(c.uid)) {
+      throw GameError("Bu o'yin ${only.values.join(' va ')} uchun. O'zingiz o'ynash uchun guruhda /break yozing");
+    }
     if (d['state'] != 'lobby') throw GameError("O'yin allaqachon boshlangan");
-    final max = kPlayGames[d['game']] ?? 2;
+    final max = only?.length ?? kPlayGames[d['game']] ?? 2;
     if (players.length >= max) throw GameError("Xonada joy yo'q ($max kishi)");
     final order = players.values.fold<int>(0, (m, e) => max2(m, (e['order'] as int) + 1));
     players[c.uid] = {'name': c.name, 'order': order, 'ready': false};
+    if (only != null && d['round'] == 1 && players.length == only.length) _begin(d);
   }
   _save(c, d);
   return {'code': d['code'], 'game': d['game']};
@@ -104,23 +127,26 @@ Object? _ready(Ctx c, Map<String, dynamic> p) {
   if (d['state'] != 'lobby') return null;
   (_players(d)[c.uid] as Map)['ready'] = p['ready'] == true;
   final players = _players(d).values.cast<Map>();
-  if (players.length >= 2 && players.every((e) => e['ready'] == true)) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final order = _order(d);
-    d['state'] = 'playing';
-    d['moves'] = <String>[];
-    d['left'] = null;
-    d['away'] = <String>[];
-    d['undoBy'] = null;
-    d['undoNo'] = null;
-    d['serverNow'] = now;
-    d['startAt'] = now + 3000;
-    d['seed'] = _rnd.nextInt(1 << 30);
-    // Navbatli o'yinda birinchi yuruvchi har raundda almashadi
-    d['first'] = order[((d['round'] as int) - 1) % order.length];
-  }
+  if (players.length >= 2 && players.every((e) => e['ready'] == true)) _begin(d);
   _save(c, d);
   return null;
+}
+
+/// Raundni boshlaydi.
+void _begin(Map<String, dynamic> d) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final order = _order(d);
+  d['state'] = 'playing';
+  d['moves'] = <String>[];
+  d['left'] = null;
+  d['away'] = <String>[];
+  d['undoBy'] = null;
+  d['undoNo'] = null;
+  d['serverNow'] = now;
+  d['startAt'] = now + 3000;
+  d['seed'] = _rnd.nextInt(1 << 30);
+  // Navbatli o'yinda birinchi yuruvchi har raundda almashadi
+  d['first'] = order[((d['round'] as int) - 1) % order.length];
 }
 
 Object? _move(Ctx c, Map<String, dynamic> p) {
@@ -250,7 +276,12 @@ void _drop(Store db, String path, Map<String, dynamic> d, String uid) {
   final players = _players(d);
   if (players.remove(uid) == null) return;
   if (players.isEmpty) {
-    db.delete(path);
+    // Guruh xonasi raqib kirguncha ochiq turadi: havola bilan qayta kirsa bo'ladi
+    if (d['only'] != null && d['state'] == 'lobby') {
+      db.set(path, d);
+    } else {
+      db.delete(path);
+    }
     return;
   }
   if (d['host'] == uid) d['host'] = players.keys.first;
@@ -289,6 +320,9 @@ class PlayPresence {
       _timers.remove(key)?.cancel();
       if (online) {
         if (away.remove(uid)) db.set(path, d..['away'] = away);
+      } else if (d['state'] == 'lobby' && d['only'] != null) {
+        // Ilovani yopgan odamni "kirgan" deb hisoblab, o'yinni usiz boshlab yubormaymiz
+        _drop(db, path, d, uid);
       } else if (d['state'] == 'playing') {
         if (!away.contains(uid)) db.set(path, d..['away'] = [...away, uid]);
         _timers[key] = Timer(wait, () {
