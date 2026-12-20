@@ -63,6 +63,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
   int? _matchRound;
   final _moves = ValueNotifier<List<String>>(const []);
   final _left = ValueNotifier<String?>(null);
+  final _undoBy = ValueNotifier<String?>(null);
 
   String get _uid => _server.myUid;
   String get _code => widget.code;
@@ -89,6 +90,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
     _server.call('play.leave', {'code': _code}).catchError((_) => null);
     _moves.dispose();
     _left.dispose();
+    _undoBy.dispose();
     super.dispose();
   }
 
@@ -100,6 +102,16 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
 
   void _call(String method, [Map<String, dynamic> extra = const {}]) =>
       _server.call(method, {'code': _code, ...extra}).catchError((_) => null);
+
+  /// Xatosi o'yinchiga ko'rsatiladigan amal.
+  Future<void> _callLoud(String method, [Map<String, dynamic> extra = const {}]) async {
+    try {
+      await _server.call(method, {'code': _code, ...extra});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
 
   void _onRoom(Doc doc) {
     final d = doc.data();
@@ -115,6 +127,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
       _matchRound = round;
       _moves.value = const [];
       _left.value = null;
+      _undoBy.value = null;
       final startIn = ((d['startAt'] as int? ?? 0) - (d['serverNow'] as int? ?? 0)) / 1000;
       _match = OnlineMatch(
         code: _code,
@@ -125,11 +138,16 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
         countdown: startIn.clamp(0.0, 5.0),
         moves: _moves,
         left: _left,
-        send: (m) => _call('play.move', {'m': m}),
+        // n — nechanchi yurish: shu orada yurish qaytarilgan bo'lsa, server qabul qilmaydi
+        send: (m) => _call('play.move', {'m': m, 'n': _moves.value.length}),
         end: () => _call('play.end'),
         again: () => _call('play.again'),
         sendState: (st) => _call('play.state', {'s': st}),
         watchState: (uid) => _server.watch('pst/$_code/$uid').map((doc) => doc.data()),
+        undoBy: _undoBy,
+        askUndo: () => _callLoud('play.undoAsk'),
+        cancelUndo: () => _call('play.undoCancel'),
+        answerUndo: (ok) => _callLoud('play.undoAnswer', {'ok': ok}),
       );
       HapticFeedback.mediumImpact();
     } else if (state == 'lobby') {
@@ -142,6 +160,8 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
       if (!listEquals(moves, _moves.value)) _moves.value = List.unmodifiable(moves);
       final left = d['left'] as String?;
       if (left != null && left != _uid) _left.value = left;
+      // Yurishlardan keyin: kuzatuvchi yangi yurishlarni ko'rib turadi
+      _undoBy.value = d['undoBy'] as String?;
     }
     setState(() => _room = d);
   }

@@ -1,217 +1,269 @@
 import 'package:flutter/material.dart';
 
 /// Shaxmat donalari — vektor rasmlar (shriftga bog'liq emas).
+/// Qalin konturli, yumshoq soyali "multfilm" uslubi; shoh va farzinda qahrabo tosh.
 /// [piece]: 'K Q R B N P' (oq) yoki 'k q r b n p' (qora).
 class ChessPiece extends StatelessWidget {
   final String piece;
   final double size;
-  const ChessPiece({super.key, required this.piece, required this.size});
+
+  /// Qorong'i fon ustida (urilgan donalar, oynalar) — atrofida oq hoshiya.
+  final bool onDark;
+
+  const ChessPiece({super.key, required this.piece, required this.size, this.onDark = false});
 
   @override
   Widget build(BuildContext context) => SizedBox(
         width: size,
         height: size,
-        child: CustomPaint(painter: ChessPiecePainter(piece)),
+        child: CustomPaint(painter: ChessPiecePainter(piece, onDark: onDark)),
       );
 }
 
+/// Donaning bitta bo'lagi. Bo'laklar orqadan oldinga qarab chiziladi.
+class _Part {
+  final Path path;
+  final _Kind kind;
+  const _Part(this.path, [this.kind = _Kind.body]);
+}
+
+enum _Kind { body, gem, line, dot }
+
 class ChessPiecePainter extends CustomPainter {
   final String piece;
-  ChessPiecePainter(this.piece);
+  final bool onDark;
+  ChessPiecePainter(this.piece, {this.onDark = false});
 
   bool get _white => piece == piece.toUpperCase();
 
+  static const _ink = Color(0xFF1B1B22);
+  static const _whiteFill = [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFE1E4EC), Color(0xFFCBD0DC)];
+  static const _blackFill = [Color(0xFF74747F), Color(0xFF4F4F5A), Color(0xFF41414B), Color(0xFF2E2E36)];
+
+  // Donalar o'zgarmas — bo'laklar bir marta tuziladi
+  static final _cache = <String, List<_Part>>{};
+
+  static List<_Part> _partsOf(String type) => _cache.putIfAbsent(
+      type,
+      () => switch (type) {
+            'p' => _pawn(),
+            'r' => _rook(),
+            'n' => _knight(),
+            'b' => _bishop(),
+            'q' => _queen(),
+            _ => _king(),
+          });
+
   @override
   void paint(Canvas canvas, Size size) {
-    final k = size.width / 100;
+    final parts = _partsOf(piece.toLowerCase());
     canvas.save();
-    canvas.scale(k);
+    canvas.scale(size.width / 100);
 
-    final path = switch (piece.toLowerCase()) {
-      'p' => _pawn(),
-      'r' => _rook(),
-      'n' => _knight(),
-      'b' => _bishop(),
-      'q' => _queen(),
-      _ => _king(),
-    };
+    // Yerdagi soya
+    canvas.drawOval(const Rect.fromLTWH(20, 87, 64, 10),
+        Paint()..color = Colors.black.withValues(alpha: 0.22));
 
-    // Soya
-    canvas.drawOval(const Rect.fromLTWH(22, 86, 56, 9),
-        Paint()..color = Colors.black.withValues(alpha: 0.35));
-
-    final bounds = path.getBounds();
-    final fill = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: _white
-            ? const [Colors.white, Color(0xFFF1EDE6), Color(0xFFC9C2B6)]
-            : const [Color(0xFF6B6B6B), Color(0xFF2E2E2E), Color(0xFF0E0E0E)],
-        stops: const [0, 0.5, 1],
-      ).createShader(bounds);
-    canvas.drawPath(path, fill);
-
-    // Yaltiroq chiziq (yorug'lik)
-    canvas.save();
-    canvas.clipPath(path);
-    canvas.drawRect(
-      Rect.fromLTWH(bounds.left, bounds.top, bounds.width * 0.32, bounds.height),
-      Paint()..color = Colors.white.withValues(alpha: _white ? 0.35 : 0.12),
-    );
-    canvas.restore();
-
-    canvas.drawPath(
-      path,
-      Paint()
+    if (onDark) {
+      final halo = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.2
+        ..strokeWidth = 11
         ..strokeJoin = StrokeJoin.round
-        ..color = _white ? const Color(0xFF2B2420) : const Color(0xFFE8E2D6).withValues(alpha: 0.55),
-    );
+        ..color = const Color(0xFFDDE3EA);
+      for (final p in parts) {
+        if (p.kind == _Kind.body) canvas.drawPath(p.path, halo);
+      }
+    }
 
-    _details(canvas);
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.4
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..color = _ink;
+    final detail = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..color = _white ? _ink : const Color(0xFF17171C);
+
+    for (final p in parts) {
+      switch (p.kind) {
+        case _Kind.body:
+          canvas.drawPath(
+            p.path,
+            Paint()
+              ..shader = LinearGradient(
+                colors: _white ? _whiteFill : _blackFill,
+                stops: const [0, 0.5, 0.74, 1],
+              ).createShader(p.path.getBounds()),
+          );
+          canvas.drawPath(p.path, outline);
+        case _Kind.gem:
+          canvas.drawPath(p.path, Paint()..color = const Color(0xFFFFA928));
+          canvas.drawPath(p.path, detail);
+        case _Kind.line:
+          canvas.drawPath(p.path, detail);
+        case _Kind.dot:
+          canvas.drawPath(p.path, Paint()..color = _white ? _ink : const Color(0xFFDDE3EA));
+      }
+    }
     canvas.restore();
   }
 
-  void _details(Canvas canvas) {
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round
-      ..color = _white ? const Color(0xFF2B2420) : const Color(0xFFE8E2D6).withValues(alpha: 0.55);
-    switch (piece.toLowerCase()) {
-      case 'n':
-        canvas.drawCircle(const Offset(47, 31), 3.2, Paint()..color = line.color);
-        canvas.drawLine(const Offset(30, 47), const Offset(36, 46), line);
-      case 'b':
-        canvas.drawLine(const Offset(46, 34), const Offset(56, 26), line);
-      case 'k':
-      case 'q':
-        canvas.drawLine(const Offset(32, 60), const Offset(68, 60), line);
-      default:
-        break;
-    }
-  }
+  // ---- shakllar (100 x 100 maydonda)
 
-  // Umumiy asos (taglik)
-  static void _base(Path p) {
-    p.addRRect(RRect.fromLTRBR(20, 78, 80, 90, const Radius.circular(5)));
-    p.addRRect(RRect.fromLTRBR(26, 70, 74, 80, const Radius.circular(4)));
-  }
+  static Path _rr(double l, double t, double r, double b, double radius) =>
+      Path()..addRRect(RRect.fromLTRBR(l, t, r, b, Radius.circular(radius)));
 
-  Path _pawn() {
-    final p = Path();
-    _base(p);
-    p.moveTo(33, 71);
-    p.quadraticBezierTo(37, 56, 43, 48);
-    p.lineTo(57, 48);
-    p.quadraticBezierTo(63, 56, 67, 71);
-    p.close();
-    p.addRRect(RRect.fromLTRBR(36, 42, 64, 50, const Radius.circular(4)));
-    p.addOval(Rect.fromCircle(center: const Offset(50, 30), radius: 14));
-    return p;
-  }
+  static Path _ball(double x, double y, double radius) =>
+      Path()..addOval(Rect.fromCircle(center: Offset(x, y), radius: radius));
 
-  Path _rook() {
-    final p = Path();
-    _base(p);
-    p.moveTo(31, 71);
-    p.lineTo(34, 40);
-    p.lineTo(66, 40);
-    p.lineTo(69, 71);
-    p.close();
-    p.addRRect(RRect.fromLTRBR(28, 34, 72, 42, const Radius.circular(2)));
-    // Qal'a tishlari
-    p.moveTo(28, 34);
-    p.lineTo(28, 16);
-    p.lineTo(37, 16);
-    p.lineTo(37, 23);
-    p.lineTo(45, 23);
-    p.lineTo(45, 16);
-    p.lineTo(55, 16);
-    p.lineTo(55, 23);
-    p.lineTo(63, 23);
-    p.lineTo(63, 16);
-    p.lineTo(72, 16);
-    p.lineTo(72, 34);
-    p.close();
-    return p;
-  }
+  // <shapes>
+  static List<_Part> _pawn() => [
+        _Part(Path()
+          ..moveTo(40, 48)
+          ..cubicTo(40, 62, 33, 70, 28, 80)
+          ..lineTo(72, 80)
+          ..cubicTo(67, 70, 60, 62, 60, 48)
+          ..close()),
+        _Part(_rr(22, 78, 78, 91, 6)),
+        _Part(_ball(50, 31, 15)),
+        _Part(_rr(33, 45, 67, 54, 4.5)),
+      ];
 
-  Path _knight() {
-    final p = Path();
-    _base(p);
-    p.moveTo(70, 71);
-    p.quadraticBezierTo(76, 48, 70, 32);
-    p.quadraticBezierTo(66, 22, 60, 18);
-    p.lineTo(58, 8); // quloq
-    p.lineTo(51, 16);
-    p.quadraticBezierTo(40, 16, 30, 28);
-    p.quadraticBezierTo(22, 37, 21, 44); // tumshuq
-    p.quadraticBezierTo(22, 51, 30, 51);
-    p.quadraticBezierTo(38, 49, 44, 47); // jag'
-    p.quadraticBezierTo(46, 55, 38, 62);
-    p.quadraticBezierTo(33, 67, 32, 71);
-    p.close();
-    return p;
-  }
+  static List<_Part> _rook() => [
+        _Part(Path()
+          ..moveTo(35, 38)
+          ..cubicTo(35, 56, 31, 66, 27, 78)
+          ..lineTo(73, 78)
+          ..cubicTo(69, 66, 65, 56, 65, 38)
+          ..close()),
+        _Part(_rr(18, 77, 82, 91, 6)),
+        _Part(Path()
+          ..moveTo(25, 14)
+          ..lineTo(38, 14)
+          ..lineTo(38, 22)
+          ..lineTo(44, 22)
+          ..lineTo(44, 14)
+          ..lineTo(56, 14)
+          ..lineTo(56, 22)
+          ..lineTo(62, 22)
+          ..lineTo(62, 14)
+          ..lineTo(75, 14)
+          ..lineTo(73, 35)
+          ..cubicTo(72, 39, 70, 41, 66, 41)
+          ..lineTo(34, 41)
+          ..cubicTo(30, 41, 28, 39, 27, 35)
+          ..close()),
+      ];
 
-  Path _bishop() {
-    final p = Path();
-    _base(p);
-    p.moveTo(34, 71);
-    p.quadraticBezierTo(39, 58, 43, 52);
-    p.lineTo(57, 52);
-    p.quadraticBezierTo(61, 58, 66, 71);
-    p.close();
-    p.addRRect(RRect.fromLTRBR(37, 46, 63, 53, const Radius.circular(3)));
-    // Mitra
-    p.moveTo(50, 12);
-    p.quadraticBezierTo(66, 24, 64, 38);
-    p.quadraticBezierTo(62, 46, 50, 47);
-    p.quadraticBezierTo(38, 46, 36, 38);
-    p.quadraticBezierTo(34, 24, 50, 12);
-    p.close();
-    p.addOval(Rect.fromCircle(center: const Offset(50, 9), radius: 4.5));
-    return p;
-  }
+  static List<_Part> _knight() => [
+        _Part(Path()
+          ..moveTo(31, 79)
+          ..cubicTo(30, 66, 46, 60, 47, 48)
+          ..cubicTo(41, 52, 35, 52, 31, 56)
+          ..cubicTo(26, 61, 17, 57, 17, 50)
+          ..cubicTo(17, 43, 26, 38, 29, 28)
+          ..cubicTo(31, 21, 36, 17, 42, 15)
+          ..lineTo(44, 6)
+          ..lineTo(53, 14)
+          ..cubicTo(74, 18, 83, 40, 76, 79)
+          ..close()),
+        _Part(
+            Path()
+              ..moveTo(57, 24)
+              ..cubicTo(69, 32, 71, 50, 67, 68),
+            _Kind.line),
+        _Part(_ball(39, 30, 3.2), _Kind.dot),
+        _Part(_ball(24, 49, 2), _Kind.dot),
+        _Part(_rr(21, 78, 83, 91, 6)),
+      ];
 
-  Path _queen() {
-    final p = Path();
-    _base(p);
-    p.moveTo(32, 71);
-    p.quadraticBezierTo(38, 52, 34, 34);
-    p.lineTo(42, 44);
-    p.lineTo(46, 26);
-    p.lineTo(50, 42);
-    p.lineTo(54, 26);
-    p.lineTo(58, 44);
-    p.lineTo(66, 34);
-    p.quadraticBezierTo(62, 52, 68, 71);
-    p.close();
-    for (final x in [34.0, 46.0, 54.0, 66.0]) {
-      p.addOval(Rect.fromCircle(center: Offset(x, x == 34 || x == 66 ? 31 : 22), radius: 4.2));
-    }
-    p.addOval(Rect.fromCircle(center: const Offset(50, 16), radius: 4.6));
-    return p;
-  }
+  static List<_Part> _bishop() => [
+        _Part(Path()
+          ..moveTo(41, 54)
+          ..cubicTo(40, 66, 34, 70, 29, 80)
+          ..lineTo(71, 80)
+          ..cubicTo(66, 70, 60, 66, 59, 54)
+          ..close()),
+        _Part(_rr(20, 78, 80, 91, 6)),
+        _Part(_ball(50, 11, 5.5)),
+        _Part(Path()
+          ..moveTo(50, 15)
+          ..cubicTo(62, 23, 70, 34, 68, 43)
+          ..cubicTo(67, 50, 59, 53, 50, 53)
+          ..cubicTo(41, 53, 33, 50, 32, 43)
+          ..cubicTo(30, 34, 38, 23, 50, 15)
+          ..close()),
+        _Part(
+            Path()
+              ..moveTo(62, 25)
+              ..lineTo(50, 38),
+            _Kind.line),
+        _Part(_rr(32, 51, 68, 60, 4.5)),
+      ];
 
-  Path _king() {
-    final p = Path();
-    _base(p);
-    p.moveTo(32, 71);
-    p.quadraticBezierTo(37, 52, 33, 36);
-    p.quadraticBezierTo(50, 30, 67, 36);
-    p.quadraticBezierTo(63, 52, 68, 71);
-    p.close();
-    p.addRRect(RRect.fromLTRBR(36, 28, 64, 37, const Radius.circular(4)));
-    // Xoch
-    p.addRRect(RRect.fromLTRBR(46.5, 6, 53.5, 29, const Radius.circular(1.5)));
-    p.addRRect(RRect.fromLTRBR(40, 12, 60, 19, const Radius.circular(1.5)));
-    return p;
-  }
+  static List<_Part> _queen() => [
+        _Part(Path()
+          ..moveTo(27, 70)
+          ..lineTo(14, 32)
+          ..lineTo(33, 48)
+          ..lineTo(32, 20)
+          ..lineTo(45, 43)
+          ..lineTo(50, 15)
+          ..lineTo(55, 43)
+          ..lineTo(68, 20)
+          ..lineTo(67, 48)
+          ..lineTo(86, 32)
+          ..lineTo(73, 70)
+          ..close()),
+        _Part(_ball(14, 29, 5)),
+        _Part(_ball(32, 17, 5)),
+        _Part(_ball(50, 12, 5.5)),
+        _Part(_ball(68, 17, 5)),
+        _Part(_ball(86, 29, 5)),
+        _Part(_ball(50, 58, 5), _Kind.gem),
+        _Part(_rr(25, 68, 75, 79, 5)),
+        _Part(_rr(18, 78, 82, 91, 6)),
+      ];
+
+  static List<_Part> _king() => [
+        _Part(Path()
+          ..moveTo(46, 4)
+          ..lineTo(54, 4)
+          ..lineTo(54, 11)
+          ..lineTo(61, 11)
+          ..lineTo(61, 19)
+          ..lineTo(54, 19)
+          ..lineTo(54, 34)
+          ..lineTo(46, 34)
+          ..lineTo(46, 19)
+          ..lineTo(39, 19)
+          ..lineTo(39, 11)
+          ..lineTo(46, 11)
+          ..close()),
+        _Part(Path()
+          ..moveTo(50, 36)
+          ..cubicTo(43, 24, 24, 22, 16, 32)
+          ..cubicTo(8, 43, 21, 56, 28, 70)
+          ..lineTo(72, 70)
+          ..cubicTo(79, 56, 92, 43, 84, 32)
+          ..cubicTo(76, 22, 57, 24, 50, 36)
+          ..close()),
+        _Part(
+            Path()
+              ..moveTo(50, 36)
+              ..lineTo(50, 48),
+            _Kind.line),
+        _Part(_ball(50, 56, 5), _Kind.gem),
+        _Part(_rr(25, 68, 75, 79, 5)),
+        _Part(_rr(18, 78, 82, 91, 6)),
+      ];
+  // </shapes>
 
   @override
-  bool shouldRepaint(covariant ChessPiecePainter old) => old.piece != piece;
+  bool shouldRepaint(covariant ChessPiecePainter old) =>
+      old.piece != piece || old.onDark != onDark;
 }

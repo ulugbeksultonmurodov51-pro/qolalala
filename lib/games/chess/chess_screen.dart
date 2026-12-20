@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 
 import '../../telegram/telegram.dart';
 import '../../ui/kit.dart';
+import '../../ui/online_undo.dart';
 import '../../ui/setup.dart';
+import 'chess_board.dart';
 import 'chess_game.dart';
 import 'chess_pieces.dart';
 import '../../net/online_match.dart';
@@ -28,7 +30,7 @@ Future<({String humanColor, int level})?> showChessSetup(BuildContext context) {
           ChoiceCard(
             selected: color == 'w',
             color: gold,
-            icon: const ChessPiece(piece: 'K', size: 44),
+            icon: const ChessPiece(piece: 'K', size: 44, onDark: true),
             label: 'Oq',
             hint: 'birinchi yurasiz',
             onTap: () => setState(() => color = 'w'),
@@ -36,7 +38,7 @@ Future<({String humanColor, int level})?> showChessSetup(BuildContext context) {
           ChoiceCard(
             selected: color == 'b',
             color: gold,
-            icon: const ChessPiece(piece: 'k', size: 44),
+            icon: const ChessPiece(piece: 'k', size: 44, onDark: true),
             label: 'Qora',
             onTap: () => setState(() => color = 'b'),
           ),
@@ -87,8 +89,11 @@ class _ChessScreenState extends State<ChessScreen> {
   /// Onlayn o'yinda mening rangim: birinchi yuruvchi — oq.
   String get _myColor => _online == null ? 'w' : (_online!.iAmFirst ? 'w' : 'b');
 
-  /// Serverdagi yurishlardan nechtasi taxtada.
-  int _applied = 0;
+  /// Taxtaga qo'yilgan yurishlar (o'zimniki serverdan qaytmasidan oldin qo'shiladi).
+  final _log = <String>[];
+
+  /// Serverdan oxirgi marta kelgan yurishlar soni.
+  int _serverCount = 0;
   bool _endSent = false;
 
   bool get _waitingOpponent => _online != null && _game.turn != _myColor;
@@ -98,12 +103,26 @@ class _ChessScreenState extends State<ChessScreen> {
     if (o == null) return;
     final moves = o.moves.value;
     var changed = false;
-    while (_applied < moves.length) {
-      final m = moves[_applied];
+
+    var common = 0;
+    while (common < _log.length && common < moves.length && _log[common] == moves[common]) {
+      common++;
+    }
+    // O'z yurishim hali serverga yetib bormagan — kutamiz
+    final pending = common == moves.length && moves.length >= _serverCount;
+    _serverCount = moves.length;
+    // Yurish qaytarilgan (raqib rozi bo'lgan) — umumiy joygacha ortga
+    while (!pending && _log.length > common) {
+      _game.undo();
+      _log.removeLast();
+      changed = true;
+    }
+    while (_log.length < moves.length) {
+      final m = moves[_log.length];
       final move = _game.legalMoves().where((x) => x.toString() == m).firstOrNull;
       if (move == null) break; // tushunarsiz yurish — kutamiz
       _game.play(move);
-      _applied++;
+      _log.add(m);
       changed = true;
     }
     if (changed) {
@@ -154,11 +173,12 @@ class _ChessScreenState extends State<ChessScreen> {
   Future<void> _maybeAi() async {
     if (!_aiTurn || _game.result != ChessResult.playing) return;
     setState(() => _thinking = true);
-    // "O'ylayapti" ko'rinsin, keyin hisoblaymiz
-    await Future.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-    final m = _game.bestMove(widget.level);
-    if (m != null) _game.play(m);
+    // Donam joyiga yetib borsin va "o'ylayapti" ko'rinsin, keyin hisoblaymiz
+    final game = _game;
+    await Future.delayed(const Duration(milliseconds: 450));
+    if (!mounted || game != _game) return; // shu orada qaytadan boshlangan
+    final m = game.bestMove(widget.level);
+    if (m != null) game.play(m);
     HapticFeedback.selectionClick();
     setState(() => _thinking = false);
   }
@@ -171,24 +191,26 @@ class _ChessScreenState extends State<ChessScreen> {
     final sel = _selected;
 
     if (sel != null) {
-      final options =
-          _game.legalMoves().where((m) => m.from == sel && m.to == sq).toList();
+      // Rokirovka: shohni tanlab, o'z ruxini bossa ham bo'ladi
+      final options = _game
+          .legalMoves()
+          .where((m) => m.from == sel && (m.to == sq || (m.castle && _rookOf(m) == sq)))
+          .toList();
       if (options.isNotEmpty) {
         var move = options.first;
         if (options.length > 1) {
           // Piyoda aylanishi — qaysi dona?
           final promo = await _askPromotion();
-          if (promo == null) return;
+          if (promo == null || !mounted) return;
           move = options.firstWhere((m) => m.promo == promo);
         }
+        // Oyna ochiq turganda yurish qaytarilgan bo'lishi mumkin
+        if (_waitingOpponent || !_game.play(move)) return;
         Telegram.haptic();
         HapticFeedback.selectionClick();
-        setState(() {
-          _game.play(move);
-          _selected = null;
-        });
+        setState(() => _selected = null);
         if (_online != null) {
-          _applied++;
+          _log.add(move.toString());
           _online!.send(move.toString());
           _checkEnd();
         }
@@ -198,6 +220,9 @@ class _ChessScreenState extends State<ChessScreen> {
     }
     setState(() => _selected = mine && sq != sel ? sq : null);
   }
+
+  /// Rokirovkada qatnashadigan rux katagi.
+  static int _rookOf(ChessMove m) => m.to > m.from ? m.from + 3 : m.from - 4;
 
   Future<String?> _askPromotion() {
     final white = _game.turn == 'w';
@@ -215,7 +240,7 @@ class _ChessScreenState extends State<ChessScreen> {
                   onTap: () => Navigator.pop(ctx, p),
                   child: Padding(
                     padding: const EdgeInsets.all(4),
-                    child: ChessPiece(piece: white ? p.toUpperCase() : p, size: 56),
+                    child: ChessPiece(piece: white ? p.toUpperCase() : p, size: 56, onDark: true),
                   ),
                 ),
             ],
@@ -235,12 +260,14 @@ class _ChessScreenState extends State<ChessScreen> {
     });
   }
 
-  void _restart() => setState(() {
-        _game = ChessGame();
-        _selected = null;
-        _thinking = false;
-        _maybeAi();
-      });
+  void _restart() {
+    setState(() {
+      _game = ChessGame();
+      _selected = null;
+      _thinking = false;
+    });
+    _maybeAi();
+  }
 
   String _status() {
     final r = _game.result;
@@ -312,7 +339,7 @@ class _ChessScreenState extends State<ChessScreen> {
             height: 36,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              color: color == 'w' ? const Color(0xFFF1EDE6) : const Color(0xFF2E2E2E),
+              color: color == 'w' ? kBoardLight : kBoardDark,
               border: Border.all(color: Colors.white24),
             ),
             child: Center(
@@ -336,7 +363,7 @@ class _ChessScreenState extends State<ChessScreen> {
                   child: Row(
                     children: [
                       for (final p in captured)
-                        Align(widthFactor: 0.62, child: ChessPiece(piece: p, size: 18)),
+                        Align(widthFactor: 0.62, child: ChessPiece(piece: p, size: 18, onDark: true)),
                       if (adv > 0)
                         Padding(
                           padding: const EdgeInsets.only(left: 6),
@@ -376,7 +403,9 @@ class _ChessScreenState extends State<ChessScreen> {
           IconButton(
               tooltip: 'Yurishni qaytarish',
               icon: const Icon(Icons.undo_rounded),
-              onPressed: _game.canUndo && !_thinking ? _undo : null),
+              onPressed: _game.canUndo && !_thinking ? _undo : null)
+        else
+          OnlineUndoButton(match: _online!, playing: result == ChessResult.playing),
         IconButton(
             tooltip: 'Taxtani aylantirish',
             icon: const Icon(Icons.screen_rotation_alt_rounded),
@@ -396,7 +425,16 @@ class _ChessScreenState extends State<ChessScreen> {
               children: [
                 _playerBar(top),
                 const SizedBox(height: 8),
-                SizedBox(width: board, height: board, child: _buildBoard()),
+                SizedBox(
+                  width: board,
+                  height: board,
+                  child: ChessBoardView(
+                    game: _game,
+                    flipped: _flipped,
+                    selected: _selected,
+                    onTap: _tap,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 _playerBar(bottom),
                 const SizedBox(height: 10),
@@ -442,6 +480,8 @@ class _ChessScreenState extends State<ChessScreen> {
               ],
             );
           }),
+          if (_online != null && result == ChessResult.playing)
+            Positioned(left: 12, right: 12, bottom: 12, child: OnlineUndoPanel(match: _online!)),
           if (result != ChessResult.playing || _online?.left.value != null)
             Positioned.fill(
               child: WinOverlay(
@@ -470,138 +510,6 @@ class _ChessScreenState extends State<ChessScreen> {
               ),
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildBoard() {
-    final g = _game;
-    final targets = _selected == null
-        ? const <int>{}
-        : {
-            for (final m in g.legalMoves())
-              if (m.from == _selected) m.to,
-          };
-    final last = g.lastMove;
-    final checkSq = g.inCheck() ? g.kingSquare(g.turn) : -1;
-
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF6B4423), Color(0xFF3E2410), Color(0xFF5A3518)],
-        ),
-        boxShadow: const [
-          BoxShadow(color: Colors.black87, blurRadius: 24, offset: Offset(0, 12)),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: LayoutBuilder(builder: (context, box) {
-          final s = box.maxWidth / 8;
-          Offset pos(int sq) {
-            final k = _flipped ? 63 - sq : sq;
-            return Offset((k % 8) * s, (k ~/ 8) * s);
-          }
-
-          final squares = <Widget>[];
-          for (var sq = 0; sq < 64; sq++) {
-            final r = sq ~/ 8, c = sq % 8;
-            final light = (r + c).isEven;
-            var bg = light ? const Color(0xFFF0D9B5) : const Color(0xFFB58863);
-            if (last != null && (sq == last.from || sq == last.to)) {
-              bg = Color.lerp(bg, const Color(0xFFF7EC5E), 0.55)!;
-            }
-            if (sq == _selected) bg = Color.lerp(bg, const Color(0xFF7FC97F), 0.7)!;
-            final p = pos(sq);
-            final k = _flipped ? 63 - sq : sq;
-            final coord = TextStyle(
-                fontSize: s * 0.2,
-                fontWeight: FontWeight.w800,
-                color: light ? const Color(0xFFB58863) : const Color(0xFFF0D9B5));
-            squares.add(Positioned(
-              left: p.dx,
-              top: p.dy,
-              width: s,
-              height: s,
-              child: GestureDetector(
-                key: ValueKey('sq-${squareName(sq)}'),
-                onTap: () => _tap(sq),
-                child: Container(
-                  color: bg,
-                  child: Stack(children: [
-                    if (k % 8 == 0)
-                      Positioned(left: 2, top: 1, child: Text('${8 - r}', style: coord)),
-                    if (k >= 56)
-                      Positioned(right: 2, bottom: 0, child: Text('abcdefgh'[c], style: coord)),
-                    if (sq == checkSq)
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: RadialGradient(colors: [
-                              Colors.red.withValues(alpha: 0.95),
-                              Colors.red.withValues(alpha: 0),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    if (targets.contains(sq))
-                      Center(
-                        child: g.board[sq].isEmpty
-                            ? Container(
-                                width: s * 0.3,
-                                height: s * 0.3,
-                                decoration: const BoxDecoration(
-                                    shape: BoxShape.circle, color: Color(0x55000000)),
-                              )
-                            : Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: const Color(0x55000000), width: s * 0.08),
-                                ),
-                              ),
-                      ),
-                  ]),
-                ),
-              ),
-            ));
-          }
-
-          final pieces = <Widget>[];
-          for (var sq = 0; sq < 64; sq++) {
-            final piece = g.board[sq];
-            if (piece.isEmpty) continue;
-            final to = pos(sq);
-            final moved = last != null && last.to == sq;
-            final child = IgnorePointer(
-              child: AnimatedScale(
-                scale: sq == _selected ? 1.12 : 1,
-                duration: const Duration(milliseconds: 120),
-                child: ChessPiece(piece: piece, size: s),
-              ),
-            );
-            if (moved) {
-              // Oxirgi yurgan dona joyiga siljib boradi
-              final from = pos(last.from);
-              pieces.add(TweenAnimationBuilder<Offset>(
-                key: ValueKey('move-${g.san.length}'),
-                tween: Tween(begin: from, end: to),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                builder: (_, o, child) => Positioned(
-                    left: o.dx, top: o.dy, width: s, height: s, child: child!),
-                child: child,
-              ));
-            } else {
-              pieces.add(Positioned(left: to.dx, top: to.dy, width: s, height: s, child: child));
-            }
-          }
-
-          return Stack(children: [...squares, ...pieces]);
-        }),
       ),
     );
   }

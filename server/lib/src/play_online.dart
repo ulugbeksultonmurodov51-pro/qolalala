@@ -20,7 +20,8 @@ const kTurnGames = {'chess', 'checkers'};
 /// Hujjat `play/<KOD>`:
 ///   game, host, state: lobby | playing | done, round, first (birinchi yuruvchi),
 ///   players: {uid: {name, order, ready}}, moves: [yurish matni, ...],
-///   startAt, serverNow, left (chiqib ketgan o'yinchi)
+///   startAt, serverNow, left (chiqib ketgan o'yinchi),
+///   undoBy (yurishni qaytarishni so'ragan o'yinchi), undoNo (rad etilgan payt)
 ///
 /// Navbatli o'yinlarda server faqat navbat tartibini tekshiradi va yurishni
 /// tarqatadi — qoidalarni har bir telefon o'zi tekshiradi (bir xil mantiq).
@@ -30,6 +31,9 @@ Map<String, Handler> playHandlers(Set<String> adminIds) => {
       'play.join': _join,
       'play.ready': _ready,
       'play.move': _move,
+      'play.undoAsk': _undoAsk,
+      'play.undoCancel': _undoCancel,
+      'play.undoAnswer': _undoAnswer,
       'play.state': _state,
       'play.end': _end,
       'play.again': _again,
@@ -104,6 +108,8 @@ Object? _ready(Ctx c, Map<String, dynamic> p) {
     d['state'] = 'playing';
     d['moves'] = <String>[];
     d['left'] = null;
+    d['undoBy'] = null;
+    d['undoNo'] = null;
     d['serverNow'] = now;
     d['startAt'] = now + 3000;
     d['seed'] = _rnd.nextInt(1 << 30);
@@ -120,6 +126,9 @@ Object? _move(Ctx c, Map<String, dynamic> p) {
   if (d['state'] != 'playing') throw GameError("O'yin hozir bormayapti");
   final m = pStr(p, 'm', maxLen: 200);
   final moves = (d['moves'] as List).cast<String>();
+  // Yurish boshqa holat uchun qilingan (shu orada yurish qaytarilgan)
+  final n = p['n'];
+  if (n is int && n != moves.length) throw GameError("Taxta o'zgardi, qaytadan yuring");
   if (kTurnGames.contains(d['game'])) {
     // Navbat: juft yurishlar — birinchi yuruvchi, toq — ikkinchisi
     final first = d['first'] as String;
@@ -128,8 +137,64 @@ Object? _move(Ctx c, Map<String, dynamic> p) {
   }
   if (moves.length >= 2000) throw GameError("Yurishlar juda ko'p");
   d['moves'] = [...moves, m];
+  // Yurish qilindi — javobsiz qaytarish so'rovi bekor bo'ladi
+  d['undoBy'] = null;
+  d['undoNo'] = null;
   _save(c, d);
   return {'n': moves.length + 1};
+}
+
+/// [uid] so'rasa nechta yurish qaytadi: raqib hali yurmagan bo'lsa 1 ta,
+/// raqib javob yurishini qilgan bo'lsa 2 ta (u ham qaytadi). 0 — qaytaradigan yurish yo'q.
+int _undoCount(Map<String, dynamic> d, String uid) {
+  final n = (d['moves'] as List).length;
+  final myTurn = n.isEven == (uid == d['first']);
+  final count = myTurn ? 2 : 1;
+  return n >= count ? count : 0;
+}
+
+/// Yurishni qaytarishni so'rash. Raqib rozi bo'lsagina qaytadi.
+Object? _undoAsk(Ctx c, Map<String, dynamic> p) {
+  final d = _room(c, p);
+  _requireMember(c, d);
+  if (!kTurnGames.contains(d['game'])) throw GameError("Bu o'yinda yurish qaytarilmaydi");
+  if (d['state'] != 'playing') throw GameError("O'yin hozir bormayapti");
+  if (d['undoBy'] == c.uid) return null;
+  if (d['undoBy'] != null) throw GameError("Avval raqib so'roviga javob bering");
+  if (_undoCount(d, c.uid) == 0) throw GameError("Qaytaradigan yurishingiz yo'q");
+  // Rad etilgan bo'lsa — keyingi yurishgacha qayta so'rab bo'lmaydi
+  if (d['undoNo'] == c.uid) throw GameError("Raqib rozi bo'lmadi. Keyingi yurishdan so'ng so'rang");
+  d['undoBy'] = c.uid;
+  _save(c, d);
+  return null;
+}
+
+Object? _undoCancel(Ctx c, Map<String, dynamic> p) {
+  final d = _room(c, p);
+  _requireMember(c, d);
+  if (d['undoBy'] != c.uid) return null;
+  d['undoBy'] = null;
+  _save(c, d);
+  return null;
+}
+
+/// Raqibning javobi: {ok: true} — rozi, yurish(lar) qaytadi.
+Object? _undoAnswer(Ctx c, Map<String, dynamic> p) {
+  final d = _room(c, p);
+  _requireMember(c, d);
+  final by = d['undoBy'];
+  if (by == null || d['state'] != 'playing') return null; // so'rov allaqachon bekor bo'lgan
+  if (by == c.uid) throw GameError("O'z so'rovingizga javob bera olmaysiz");
+  if (p['ok'] == true) {
+    final moves = (d['moves'] as List).cast<String>();
+    d['moves'] = moves.sublist(0, moves.length - _undoCount(d, by as String));
+    d['undoNo'] = null;
+  } else {
+    d['undoNo'] = by;
+  }
+  d['undoBy'] = null;
+  _save(c, d);
+  return null;
 }
 
 /// Jonli o'yin holati (snake): faqat shu o'yinchining holat hujjati yangilanadi.
@@ -146,6 +211,7 @@ Object? _end(Ctx c, Map<String, dynamic> p) {
   _requireMember(c, d);
   if (d['state'] == 'playing') {
     d['state'] = 'done';
+    d['undoBy'] = null;
     _save(c, d);
   }
   return null;
@@ -183,6 +249,7 @@ Object? _leave(Ctx c, Map<String, dynamic> p) {
   // O'yin paytida chiqsa: navbatli o'yinda raqib yutadi
   if (d['state'] == 'playing') {
     d['left'] = c.uid;
+    d['undoBy'] = null;
     if (kTurnGames.contains(d['game']) || players.length < 2) d['state'] = 'done';
   }
   _save(c, d);

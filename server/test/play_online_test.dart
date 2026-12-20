@@ -36,6 +36,53 @@ void main() {
     db.dispose();
   });
 
+  test("yurishni qaytarish: faqat raqib rozi bo'lsa", () {
+    final db = Store();
+    final code = (call(db, 'tg1', 'play.create', {'game': 'chess'}) as Map)['code'] as String;
+    final p = {'code': code};
+    call(db, 'tg2', 'play.join', p);
+    for (final u in ['tg1', 'tg2']) {
+      call(db, u, 'play.ready', {...p, 'ready': true});
+    }
+    Map<String, dynamic> room() => db.get('play/$code')!;
+
+    expect(() => call(db, 'tg1', 'play.undoAsk', p), throwsA(isA<GameError>())); // yurish yo'q
+    call(db, 'tg1', 'play.move', {...p, 'm': 'e2e4', 'n': 0});
+    expect(() => call(db, 'tg2', 'play.undoAsk', p), throwsA(isA<GameError>())); // o'zi yurmagan
+
+    // Raqib hali yurmagan: 1 ta yurish qaytadi
+    call(db, 'tg1', 'play.undoAsk', p);
+    expect(room()['undoBy'], 'tg1');
+    expect(() => call(db, 'tg1', 'play.undoAnswer', {...p, 'ok': true}), throwsA(isA<GameError>()));
+    call(db, 'tg2', 'play.undoAnswer', {...p, 'ok': true});
+    expect(room()['moves'], isEmpty);
+    expect(room()['undoBy'], isNull);
+
+    // Raqib javob yurgan: ikkalasi qaytadi. Rad etilsa — keyingi yurishgacha qayta so'ralmaydi
+    call(db, 'tg1', 'play.move', {...p, 'm': 'd2d4', 'n': 0});
+    call(db, 'tg2', 'play.move', {...p, 'm': 'd7d5', 'n': 1});
+    call(db, 'tg1', 'play.undoAsk', p);
+    call(db, 'tg2', 'play.undoAnswer', {...p, 'ok': false});
+    expect(room()['moves'], ['d2d4', 'd7d5']);
+    expect(() => call(db, 'tg1', 'play.undoAsk', p), throwsA(isA<GameError>()));
+    call(db, 'tg1', 'play.move', {...p, 'm': 'c2c4', 'n': 2});
+    call(db, 'tg2', 'play.move', {...p, 'm': 'e7e6', 'n': 3});
+    call(db, 'tg1', 'play.undoAsk', p);
+    call(db, 'tg2', 'play.undoAnswer', {...p, 'ok': true});
+    expect(room()['moves'], ['d2d4', 'd7d5']);
+
+    // Eski holat uchun yuborilgan yurish qabul qilinmaydi
+    expect(() => call(db, 'tg1', 'play.move', {...p, 'm': 'b1c3', 'n': 4}), throwsA(isA<GameError>()));
+
+    // Yurish so'rovni bekor qiladi, kechikkan javob hech narsa qilmaydi
+    call(db, 'tg1', 'play.undoAsk', p);
+    call(db, 'tg1', 'play.move', {...p, 'm': 'c2c4', 'n': 2});
+    expect(room()['undoBy'], isNull);
+    call(db, 'tg2', 'play.undoAnswer', {...p, 'ok': true});
+    expect(room()['moves'], ['d2d4', 'd7d5', 'c2c4']);
+    db.dispose();
+  });
+
   test("o'yin paytida chiqib ketsa — tugaydi; snake holati alohida hujjatda", () {
     final db = Store();
     final code = (call(db, 'tg111', 'play.create', {'game': 'snake'}) as Map)['code'] as String;

@@ -13,6 +13,8 @@ class FakeMatch {
   final left = ValueNotifier<String?>(null);
   final sent = <String>[];
   var ended = false;
+  final undoBy = ValueNotifier<String?>(null);
+  final answers = <bool>[];
 
   OnlineMatch build({required bool iAmFirst}) => OnlineMatch(
         code: 'ABC123',
@@ -29,6 +31,10 @@ class FakeMatch {
         },
         end: () => ended = true,
         again: () {},
+        undoBy: undoBy,
+        askUndo: () => undoBy.value = 'me',
+        cancelUndo: () => undoBy.value = null,
+        answerUndo: answers.add,
       );
 }
 
@@ -66,6 +72,76 @@ void main() {
     await t.pump();
     expect(find.text('Sizning navbatingiz'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("shaxmat onlayn: qaytarish — raqib rozi bo'lsa yurish ortga, bo'lmasa joyida", (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.5;
+    addTearDown(t.view.reset);
+    final f = FakeMatch();
+    await t.pumpWidget(MaterialApp(home: ChessScreen(online: f.build(iAmFirst: true))));
+    await t.pump();
+    final button = find.byKey(const ValueKey('online-undo'));
+    expect(t.widget<IconButton>(button).onPressed, isNull); // hali yurilmagan
+
+    f.moves.value = ['e2e4', 'e7e5'];
+    await t.pump();
+    await t.tap(button);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Ali javobini kutyapmiz'), findsOneWidget);
+
+    // Rad etdi: taxta o'zgarmaydi
+    f.undoBy.value = null;
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text("Ali rozi bo'lmadi"), findsOneWidget);
+    expect(find.textContaining('1. e4 e5'), findsOneWidget);
+
+    // Rozi bo'ldi: ikkala yurish ham qaytadi, yana mening navbatim
+    f.undoBy.value = 'me';
+    await t.pump();
+    f.moves.value = const [];
+    f.undoBy.value = null;
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('1. e4'), findsNothing);
+    expect(find.text('Sizning navbatingiz'), findsOneWidget);
+
+    // Qaytgandan keyin boshqacha yurish mumkin
+    await t.tap(find.byKey(const ValueKey('sq-d2')));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('sq-d4')));
+    await t.pump();
+    expect(f.sent, ['d2d4']);
+    expect(find.textContaining('1. d4'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("onlayn: raqib qaytarishni so'raydi — Roziman / Yo'q", (t) async {
+    t.view.physicalSize = const Size(320 * 2, 568 * 2);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    for (final chess in [true, false]) {
+      final f = FakeMatch();
+      final match = f.build(iAmFirst: false);
+      await t.pumpWidget(MaterialApp(
+        key: ValueKey(chess),
+        home: chess ? ChessScreen(online: match) : CheckersScreen(online: match),
+      ));
+      await t.pump();
+      f.moves.value = [chess ? 'e2e4' : '${sq(5, 2)}-${sq(4, 3)}'];
+      await t.pump(const Duration(milliseconds: 800));
+      f.undoBy.value = 'foe';
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Ali yurishini qaytarmoqchi'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.tap(find.byKey(const ValueKey('undo-yes')));
+      expect(f.answers, [true]);
+      f.moves.value = const [];
+      f.undoBy.value = null;
+      await t.pump(const Duration(milliseconds: 800));
+      expect(find.textContaining("o'ylayapti"), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets("shaxmat onlayn: qora o'yinchi oq yurishini kutadi; raqib chiqsa — yutdingiz", (t) async {

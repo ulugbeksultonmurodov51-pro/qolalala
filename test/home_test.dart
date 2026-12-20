@@ -16,6 +16,23 @@ void main() {
     t.view.reset();
   });
 
+  testWidgets("Shaxmat va Shashka tepada yonma-yon, qolganlari pastda", (t) async {
+    t.view.physicalSize = const Size(412, 915);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: HomeScreen(allGames: false)));
+    await t.pump(const Duration(milliseconds: 1200));
+    final chess = t.getRect(find.byKey(const ValueKey('game-Shaxmat')));
+    final checkers = t.getRect(find.byKey(const ValueKey('game-Shashka')));
+    final stack = t.getRect(find.byKey(const ValueKey('game-Stack')));
+    expect(chess.top, checkers.top);
+    expect(chess.size, checkers.size);
+    expect(chess.right, lessThan(checkers.left));
+    expect(find.text("Boshqa o'yinlar"), findsOneWidget);
+    expect(stack.top, greaterThan(chess.bottom));
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets("oddiy foydalanuvchiga 4 ta o'yin, adminga hammasi; murojaat tugmasi", (t) async {
     await t.pumpWidget(const MaterialApp(home: HomeScreen(allGames: false)));
     await t.pump(const Duration(milliseconds: 1200));

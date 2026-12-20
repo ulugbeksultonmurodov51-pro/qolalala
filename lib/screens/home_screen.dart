@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -85,8 +87,11 @@ Future<void> _openXo(BuildContext context) async {
   await _push(context, XoScreen(size: picked.size, level: picked.level));
 }
 
+/// Bosh ekran tepasida yonma-yon turadigan asosiy o'yinlar.
+const _featuredGames = ['Shaxmat', 'Shashka'];
+
 /// Oddiy foydalanuvchilarga ko'rinadigan o'yinlar (admin hammasini ko'radi).
-const _publicGames = ['Stack', 'Shaxmat', 'Shashka', 'Neon Snake'];
+const _publicGames = ['Shaxmat', 'Shashka', 'Stack', 'Neon Snake'];
 
 final _games = <_GameInfo>[
   _GameInfo('Ilon va narvon', 'Har safar yangi taxta', GameArt.snakes,
@@ -96,7 +101,7 @@ final _games = <_GameInfo>[
     await _push(context, SnakesScreen(players: bots + 1));
   }),
   _GameInfo('Shaxmat', "Kompyuter • do'st bilan", GameArt.chess,
-      const [Color(0xFF8E5A2B), Color(0xFF3B2412)], (context) async {
+      const [Color(0xFF6F8E9C), Color(0xFF1F2E36)], (context) async {
     {
       final online = await showModeSetup(context,
           title: 'Shaxmat', colors: const [Color(0xFFE8C07A), Color(0xFF8E5A2B)]);
@@ -223,18 +228,43 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  /// Admin (yoki dasturchi debug rejimida) — barcha o'yinlar, qolganlar — faqat Stack.
+  /// Admin (yoki dasturchi debug rejimida) — barcha o'yinlar, qolganlarga — [_publicGames].
   List<_GameInfo> get _visible {
     final all = widget.allGames ?? (kDebugMode || (ServerClient.instance.user.value?.admin ?? false));
     if (all) return _games;
     return [for (final t in _publicGames) ..._games.where((g) => g.title == t)];
   }
 
+  /// Kartochka ekranga pastdan birin-ketin chiqib keladi.
+  Widget _appear(int i, Widget tile) {
+    final start = (i * 0.08).clamp(0.0, 0.6);
+    final anim = CurvedAnimation(
+      parent: _intro,
+      curve: Interval(start, start + 0.4, curve: Curves.easeOutBack),
+    );
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (_, child) => Opacity(
+        opacity: anim.value.clamp(0, 1),
+        child: Transform.translate(
+          offset: Offset(0, 40 * (1 - anim.value)),
+          child: child,
+        ),
+      ),
+      child: tile,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = ServerClient.instance.user.value?.name;
     final games = _visible;
-    final single = games.length == 1;
+    final featured = [for (final t in _featuredGames) ...games.where((g) => g.title == t)];
+    final others = [for (final g in games) if (!_featuredGames.contains(g.title)) g];
+    // Keng ekranda (planshet, kompyuter) kartochkalar cho'zilib ketmasin
+    final width = MediaQuery.sizeOf(context).width;
+    final side = max(16.0, (width - 560) / 2);
+    final tile = (width - side * 2 - 14) / 2;
     return GameScaffold(
       title: 'BREAK TIME',
       palette: GamePalette.home,
@@ -284,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       body: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+            padding: EdgeInsets.fromLTRB(side + 4, 8, side + 4, 4),
             sliver: SliverToBoxAdapter(
               child: FadeTransition(
                 opacity: _intro,
@@ -304,39 +334,58 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
           ),
+          // Asosiy o'yinlar: Shaxmat va Shashka yonma-yon
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            sliver: SliverGrid(
-              // Bitta o'yin bo'lsa — katta kartochka
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: single ? 1 : 2,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 14,
-                childAspectRatio: single ? 1.05 : 0.82,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, i) {
-                  final start = (i * 0.08).clamp(0.0, 0.6);
-                  final anim = CurvedAnimation(
-                    parent: _intro,
-                    curve: Interval(start, start + 0.4, curve: Curves.easeOutBack),
-                  );
-                  return AnimatedBuilder(
-                    animation: anim,
-                    builder: (_, child) => Opacity(
-                      opacity: anim.value.clamp(0, 1),
-                      child: Transform.translate(
-                        offset: Offset(0, 40 * (1 - anim.value)),
-                        child: child,
+            padding: EdgeInsets.fromLTRB(side, 12, side, 0),
+            sliver: SliverToBoxAdapter(
+              child: SizedBox(
+                height: min(tile / 0.8, 300.0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < featured.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 14),
+                      Expanded(
+                        child: _appear(i, _GameTile(info: featured[i], loop: _loop)),
                       ),
-                    ),
-                    child: _GameTile(info: games[i], loop: _loop),
-                  );
-                },
-                childCount: games.length,
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
+          if (others.isNotEmpty) ...[
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(side + 4, 20, side + 4, 0),
+              sliver: SliverToBoxAdapter(
+                child: FadeTransition(
+                  opacity: _intro,
+                  child: const Text(
+                    "Boshqa o'yinlar",
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(side, 10, side, 24),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 14,
+                  crossAxisSpacing: 14,
+                  childAspectRatio: 0.95,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) => _appear(
+                    i + featured.length,
+                    _GameTile(info: others[i], loop: _loop),
+                  ),
+                  childCount: others.length,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -435,8 +484,11 @@ class _GameTileState extends State<_GameTile> {
                           color: Colors.black.withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text(g.tag,
-                            style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(g.tag,
+                              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                        ),
                       ),
                     ],
                   ),

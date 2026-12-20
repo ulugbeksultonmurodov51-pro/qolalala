@@ -15,7 +15,7 @@ class GamePalette {
   static const snake = GamePalette(Color(0xFF0B0820), Color(0xFF020107), Color(0xFF00F5FF));
   static const maze = GamePalette(Color(0xFF3A2216), Color(0xFF0E0806), Color(0xFFFFC233));
   static const snakes = GamePalette(Color(0xFF1B4D2B), Color(0xFF07170D), Color(0xFF9CCC65));
-  static const chess = GamePalette(Color(0xFF2B2118), Color(0xFF0E0B08), Color(0xFFE8C07A));
+  static const chess = GamePalette(Color(0xFF2A3941), Color(0xFF0D1316), Color(0xFF9FC3D4));
   static const sea = GamePalette(Color(0xFF0B3D6B), Color(0xFF041A33), Color(0xFF4FD1FF));
   static const checkers = GamePalette(Color(0xFF3B1E10), Color(0xFF140A05), Color(0xFFFF8A3D));
   static const xo = GamePalette(Color(0xFF15204A), Color(0xFF070B1E), Color(0xFF5CE1E6));

@@ -95,15 +95,20 @@ class GameArtPainter extends CustomPainter {
       for (var k = 0; k < 4; k++) {
         c.drawRect(
           Rect.fromLTWH(o + k * cell, o + r * cell, cell, cell),
-          Paint()..color = (r + k).isEven ? const Color(0xFFEED9B6) : const Color(0xFFB07A4A),
+          Paint()..color = (r + k).isEven ? const Color(0xFFFFFFF3) : const Color(0xFF84969E),
         );
       }
     }
-    // Vektor ot (shriftga bog'liq emas)
-    c.save();
-    c.translate(s * 0.14, s * 0.1);
-    ChessPiecePainter('N').paint(c, Size(s * 0.72, s * 0.72));
-    c.restore();
+    // Vektor donalar (shriftga bog'liq emas): orqada qora shoh, oldinda oq ot
+    void piece(String p, double x, double y, double size) {
+      c.save();
+      c.translate(s * x, s * y);
+      ChessPiecePainter(p).paint(c, Size(s * size, s * size));
+      c.restore();
+    }
+
+    piece('k', 0.06, 0.06 + 0.012 * sin(t * 2 * pi), 0.5);
+    piece('N', 0.34, 0.3, 0.62);
   }
 
   void _checkers(Canvas c, double s) {

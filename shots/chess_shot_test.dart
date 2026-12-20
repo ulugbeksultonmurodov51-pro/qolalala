@@ -13,7 +13,7 @@ void main() {
       g.playUci(m);
     }
     await shoot(t, 'chess', ChessScreen(vsAi: true, level: 2, initialGame: g),
-        pumps: const [Duration(milliseconds: 100)]);
+        pumps: const [Duration(milliseconds: 400)]);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 1));
   });

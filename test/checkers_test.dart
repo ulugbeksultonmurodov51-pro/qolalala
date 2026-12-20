@@ -174,6 +174,20 @@ void main() {
     expect(wins, 3);
   });
 
+  test("yurishni qaytarish: zanjirli urish butunlay, hisob ham tiklanadi", () {
+    final g = CheckersGame();
+    final before = [...g.board];
+    expect(g.canUndo, isFalse);
+    g.play(sq(5, 2), sq(4, 3));
+    g.play(sq(2, 5), sq(3, 4));
+    g.undoTurn();
+    expect(g.turn, 'b');
+    g.undoTurn();
+    expect(g.board, before);
+    expect(g.turn, 'w');
+    expect(g.canUndo, isFalse);
+  });
+
   testWidgets("ekran: siz yurasiz, kompyuter javob beradi", (t) async {
     await t.pumpWidget(const MaterialApp(home: CheckersScreen(level: 1, seed: 1)));
     expect(find.text('Sizning navbatingiz'), findsOneWidget);

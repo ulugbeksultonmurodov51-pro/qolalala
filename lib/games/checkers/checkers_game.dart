@@ -25,6 +25,28 @@ class CheckersMove {
   bool get isCapture => captured >= 0;
 }
 
+/// Navbat boshidagi holat (yurishni qaytarish uchun).
+class _Snapshot {
+  final List<String> board;
+  final String turn;
+  final String? winner;
+  final int kingQuiet;
+  final int? lastFrom;
+  final int? lastTo;
+  final Map<String, int> score;
+  final int draws;
+
+  _Snapshot(CheckersGame g)
+      : board = [...g.board],
+        turn = g.turn,
+        winner = g.winner,
+        kingQuiet = g.kingQuiet,
+        lastFrom = g.lastFrom,
+        lastTo = g.lastTo,
+        score = {...g.score},
+        draws = g.draws;
+}
+
 class CheckersGame {
   late List<String> board;
   late String turn; // 'w' | 'b'
@@ -50,11 +72,15 @@ class CheckersGame {
 
   static const _dirs = [(-1, -1), (-1, 1), (1, -1), (1, 1)];
 
-  CheckersGame() {
+  /// Har bir navbat boshidagi holatlar. Kompyuter hisoblaydigan nusxalarda yozilmaydi.
+  final _history = <_Snapshot>[];
+  final bool _recording;
+
+  CheckersGame() : _recording = true {
     newRound();
   }
 
-  CheckersGame._empty();
+  CheckersGame._empty() : _recording = false;
 
   /// Hisoblash uchun nusxa (hisob va raundlarsiz).
   CheckersGame copy() => CheckersGame._empty()
@@ -82,7 +108,26 @@ class CheckersGame {
     chain = null;
     captured.clear();
     lastFrom = lastTo = null;
+    _history.clear();
     round++;
+  }
+
+  bool get canUndo => _history.isNotEmpty;
+
+  /// Oxirgi navbatni (zanjirli urish bo'lsa — butunlay) qaytaradi.
+  void undoTurn() {
+    if (_history.isEmpty) return;
+    final h = _history.removeLast();
+    board = h.board;
+    turn = h.turn;
+    winner = h.winner;
+    kingQuiet = h.kingQuiet;
+    lastFrom = h.lastFrom;
+    lastTo = h.lastTo;
+    draws = h.draws;
+    score.addAll(h.score);
+    chain = null;
+    captured.clear();
   }
 
   static bool isKing(String p) => p == 'W' || p == 'B';
@@ -216,6 +261,7 @@ class CheckersGame {
         .where((m) => m.from == from && m.to == to)
         .firstOrNull;
     if (move == null) return false;
+    if (_recording && chain == null) _history.add(_Snapshot(this));
 
     final piece = board[from];
     board[to] = piece;

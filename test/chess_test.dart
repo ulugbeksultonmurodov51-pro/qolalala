@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oyinim/games/chess/chess_book.dart';
 import 'package:oyinim/games/chess/chess_screen.dart';
 import 'package:oyinim/games/chess/chess_game.dart';
+import 'package:oyinim/games/chess/chess_pieces.dart';
 
 void main() {
   group('Perft (yurish generatorining rasmiy raqamlari)', () {
@@ -145,6 +147,50 @@ void main() {
   test('kompyuter: himoyasiz farzinni oladi', () {
     final g = ChessGame('4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1');
     expect(g.bestMove(2).toString(), 'e4d5');
+  });
+
+  test("debyut kitobi: mashhur boshlanishlar taniladi", () {
+    final g = ChessGame();
+    expect(isBookPosition(g), isFalse); // hali yurilmagan
+    g.playUci('e2e4');
+    g.playUci('c7c5');
+    expect(isBookPosition(g), isTrue);
+    g.playUci('d1h5');
+    expect(isBookPosition(g), isFalse);
+  });
+
+  testWidgets("rokirovka: shohni tanlab ruxni bossa ham bo'ladi, ikkala dona siljiydi, qaytadi", (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.5;
+    addTearDown(t.view.reset);
+    final g = ChessGame('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
+    await t.pumpWidget(MaterialApp(home: ChessScreen(initialGame: g)));
+    Finder at(String sq) => find.byKey(ValueKey('sq-$sq'));
+    // Katak markaziga eng yaqin dona
+    bool has(String piece, String sq) => t
+        .widgetList<ChessPiece>(find.byType(ChessPiece))
+        .where((w) => w.piece == piece && w.size > 30)
+        .any((w) => (t.getCenter(find.byWidget(w)) - t.getCenter(at(sq))).distance < 4);
+
+    expect(has('R', 'h1'), isTrue);
+    await t.tap(at('e1'));
+    await t.pump();
+    await t.tap(at('h1'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 170));
+    expect(has('R', 'f1'), isFalse); // hali yo'lda
+    await t.pump(const Duration(milliseconds: 900));
+    expect(g.san, ['O-O']);
+    expect(has('K', 'g1'), isTrue);
+    expect(has('R', 'f1'), isTrue);
+
+    await t.tap(find.byTooltip('Yurishni qaytarish'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 900));
+    expect(has('K', 'e1'), isTrue);
+    expect(has('R', 'h1'), isTrue);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets("ekran: e2-e4, kompyuter javob beradi", (t) async {

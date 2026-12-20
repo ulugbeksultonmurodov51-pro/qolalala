@@ -35,6 +35,13 @@ class OnlineMatch {
   final void Function(Map<String, dynamic> state)? sendState;
   final Stream<Map<String, dynamic>?> Function(String uid)? watchState;
 
+  /// Navbatli o'yinlar: yurishni qaytarishni so'ragan o'yinchi (so'rov bo'lmasa null).
+  /// Yurish faqat raqib rozi bo'lsa qaytadi — shunda [moves] qisqaradi.
+  final ValueListenable<String?>? undoBy;
+  final VoidCallback? askUndo;
+  final VoidCallback? cancelUndo;
+  final void Function(bool agree)? answerUndo;
+
   OnlineMatch({
     required this.code,
     required this.myUid,
@@ -49,6 +56,10 @@ class OnlineMatch {
     required this.again,
     this.sendState,
     this.watchState,
+    this.undoBy,
+    this.askUndo,
+    this.cancelUndo,
+    this.answerUndo,
   });
 
   bool get iAmFirst => first == myUid;

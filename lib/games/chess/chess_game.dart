@@ -68,6 +68,9 @@ class ChessGame {
   final _undo = <_Undo>[];
   final _keys = <String>[];
 
+  /// O'yin odatdagi boshlang'ich holatdan boshlanganmi (debyut kitobi uchun).
+  bool standardStart = true;
+
   /// Yurishlar yozuvi (SAN): e4, Nf3, O-O, exd5, e8=Q+ ...
   final san = <String>[];
 
@@ -79,6 +82,7 @@ class ChessGame {
   }
 
   void loadFen(String fen) {
+    standardStart = fen == startFen;
     final parts = fen.trim().split(RegExp(r'\s+'));
     board = [];
     for (final ch in parts[0].split('')) {
@@ -363,6 +367,12 @@ class ChessGame {
     _keys.removeLast();
     san.removeLast();
   }
+
+  /// Qilingan yurishlar soni.
+  int get moveCount => _undo.length;
+
+  /// Qilingan yurishlar: ['e2e4', 'e7e5', ...].
+  List<String> get uciMoves => [for (final u in _undo) u.move.toString()];
 
   ChessMove? get lastMove => _undo.isEmpty ? null : _undo.last.move;
 

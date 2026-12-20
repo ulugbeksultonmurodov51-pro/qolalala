@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../telegram/telegram.dart';
 import '../../ui/crown.dart';
 import '../../ui/kit.dart';
+import '../../ui/online_undo.dart';
 import '../../net/online_match.dart';
 import 'checkers_ai.dart';
 import 'checkers_game.dart';
@@ -47,7 +48,14 @@ class _CheckersScreenState extends State<CheckersScreen>
   bool get _flip => _me == 'b';
 
   // ---- onlayn
-  int _applied = 0;
+  /// Taxtaga qo'yilgan navbatlar (o'zimniki serverdan qaytmasidan oldin qo'shiladi).
+  final _log = <String>[];
+
+  /// Serverdan oxirgi marta kelgan navbatlar soni.
+  int _serverCount = 0;
+
+  /// Yurish qaytarildi — oxirgi yurish animatsiyasi takrorlanmasin.
+  bool _still = false;
   bool _endSent = false;
   final _myTurnSteps = <String>[];
 
@@ -55,8 +63,31 @@ class _CheckersScreenState extends State<CheckersScreen>
     final o = _online;
     if (o == null || _aiTimer != null) return;
     final moves = o.moves.value;
-    if (_applied >= moves.length) return;
-    final turn = moves[_applied++];
+
+    var common = 0;
+    while (common < _log.length && common < moves.length && _log[common] == moves[common]) {
+      common++;
+    }
+    // O'z yurishim hali serverga yetib bormagan — kutamiz
+    final pending = common == moves.length && moves.length >= _serverCount;
+    _serverCount = moves.length;
+    if (!pending && _log.length > common) {
+      // Yurish qaytarilgan (raqib rozi bo'lgan) — umumiy joygacha ortga
+      setState(() {
+        if (_game.chain != null) _game.undoTurn(); // tugallanmagan urish
+        _myTurnSteps.clear();
+        while (_log.length > common) {
+          _game.undoTurn();
+          _log.removeLast();
+        }
+        _selected = null;
+        _still = true;
+        _moveCount++;
+      });
+    }
+    if (_log.length >= moves.length) return;
+    final turn = moves[_log.length];
+    _log.add(turn);
     // Raqib yurishi: "from-to,from-to" — qadamlarni birin-ketin ko'rsatamiz
     final steps = [
       for (final part in turn.split(','))
@@ -140,6 +171,7 @@ class _CheckersScreenState extends State<CheckersScreen>
     final m = steps[k];
     setState(() {
       _game.play(m.from, m.to);
+      _still = false;
       _moveCount++;
     });
     m.isCapture
@@ -163,6 +195,7 @@ class _CheckersScreenState extends State<CheckersScreen>
       final turnBefore = _game.turn;
       setState(() {
         _game.play(from, i);
+        _still = false;
         _selected = null;
         _moveCount++;
       });
@@ -170,9 +203,10 @@ class _CheckersScreenState extends State<CheckersScreen>
         _myTurnSteps.add('$from-$i');
         // Navbat almashdi (yoki o'yin tugadi) — butun yurishni yuboramiz
         if (_game.turn != turnBefore || _game.finished) {
-          _online!.send(_myTurnSteps.join(','));
+          final steps = _myTurnSteps.join(',');
           _myTurnSteps.clear();
-          _applied++;
+          _log.add(steps);
+          _online!.send(steps);
           _checkEnd();
         }
       }
@@ -182,6 +216,19 @@ class _CheckersScreenState extends State<CheckersScreen>
     if (_game.chain != null) return; // zanjirli urishda boshqa dona tanlanmaydi
     setState(() {
       _selected = moves.any((m) => m.from == i) ? i : null;
+    });
+  }
+
+  /// Kompyuterga qarshi: o'z yurishingizgacha qaytadi.
+  void _undo() {
+    if (_aiTimer != null || !_game.canUndo) return;
+    setState(() {
+      do {
+        _game.undoTurn();
+      } while (_game.turn != _me && _game.canUndo);
+      _selected = null;
+      _still = true;
+      _moveCount++;
     });
   }
 
@@ -231,6 +278,17 @@ class _CheckersScreenState extends State<CheckersScreen>
     return GameScaffold(
       title: 'Shashka',
       palette: GamePalette.checkers,
+      actions: [
+        if (_online == null)
+          IconButton(
+            key: const ValueKey('undo'),
+            tooltip: 'Yurishni qaytarish',
+            icon: const Icon(Icons.undo_rounded),
+            onPressed: g.canUndo && !g.finished && _aiTimer == null ? _undo : null,
+          )
+        else
+          OnlineUndoButton(match: _online!, playing: !g.finished),
+      ],
       body: Stack(
         children: [
           LayoutBuilder(
@@ -314,6 +372,13 @@ class _CheckersScreenState extends State<CheckersScreen>
               );
             },
           ),
+          if (_online != null && !g.finished)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: OnlineUndoPanel(match: _online!),
+            ),
           if (g.finished || _online?.left.value != null)
             Positioned.fill(
               child: WinOverlay(
@@ -483,7 +548,7 @@ class _CheckersScreenState extends State<CheckersScreen>
                 ),
               );
               final to = pos(i);
-              if (i == g.lastTo && g.lastFrom != null) {
+              if (i == g.lastTo && g.lastFrom != null && !_still) {
                 pieces.add(
                   TweenAnimationBuilder<Offset>(
                     key: ValueKey('mv-$_moveCount'),
