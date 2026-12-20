@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../ui/sfx.dart';
 import 'chess_game.dart';
 import 'chess_judge.dart';
 import 'chess_pieces.dart';
@@ -193,6 +194,8 @@ class _ChessBoardViewState extends State<ChessBoardView> {
     }
     _fxOn = forward;
     _fxCapture = free.isNotEmpty;
+    // "Tiq" — dona katakka qo'nganda (siljish 340 ms davom etadi)
+    if (forward) Sfx.play(_fxCapture ? 'capture' : 'move', delay: 0.29);
   }
 
   @override

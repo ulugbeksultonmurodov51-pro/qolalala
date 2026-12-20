@@ -8,6 +8,7 @@ import '../../telegram/telegram.dart';
 import '../../ui/kit.dart';
 import '../../ui/online_undo.dart';
 import '../../ui/setup.dart';
+import '../../ui/sfx.dart';
 import 'chess_board.dart';
 import 'chess_book.dart';
 import 'chess_game.dart';
@@ -486,6 +487,15 @@ class _ChessScreenState extends State<ChessScreen> {
               onPressed: _game.canUndo && !_thinking ? _undo : null)
         else
           OnlineUndoButton(match: _online!, playing: result == ChessResult.playing),
+        if (Sfx.available)
+          IconButton(
+              tooltip: Sfx.muted ? 'Tovushni yoqish' : "Tovushni o'chirish",
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Sfx.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
+              onPressed: () {
+                setState(() => Sfx.muted = !Sfx.muted);
+                Sfx.play('move'); // yoqilganda namuna
+              }),
         IconButton(
             tooltip: 'Taxtani aylantirish',
             icon: const Icon(Icons.screen_rotation_alt_rounded),
