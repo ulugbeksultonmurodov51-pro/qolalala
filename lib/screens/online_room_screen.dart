@@ -11,6 +11,7 @@ import '../net/online_match.dart';
 import '../net/server_client.dart';
 import '../telegram/telegram.dart';
 import '../ui/kit.dart';
+import '../ui/online_away.dart';
 
 /// Taklif havolasidagi belgi: `play_<KOD>`.
 const kPlayLinkPrefix = 'play_';
@@ -64,6 +65,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
   final _moves = ValueNotifier<List<String>>(const []);
   final _left = ValueNotifier<String?>(null);
   final _undoBy = ValueNotifier<String?>(null);
+  bool _leaving = false;
 
   String get _uid => _server.myUid;
   String get _code => widget.code;
@@ -81,17 +83,26 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
       if (mounted) setState(() => _error = '$e');
       return;
     }
+    if (_leaving) return;
     _sub = _server.watch('play/$_code').listen(_onRoom);
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
-    _server.call('play.leave', {'code': _code}).catchError((_) => null);
+    _leave();
     _moves.dispose();
     _left.dispose();
     _undoBy.dispose();
     super.dispose();
+  }
+
+  /// Orqaga bosilishi bilan serverga aytamiz (ekran yopilish animatsiyasini kutmasdan) —
+  /// raqib darhol xabar topadi.
+  void _leave() {
+    if (_leaving) return;
+    _leaving = true;
+    _sub?.cancel();
+    _server.call('play.leave', {'code': _code}).catchError((_) => null);
   }
 
   List<(String, String)> _players(Map<String, dynamic> d) {
@@ -114,9 +125,21 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
   }
 
   void _onRoom(Doc doc) {
+    if (_leaving || !mounted) return;
     final d = doc.data();
     if (d == null) {
-      setState(() => _error = 'Xona yopildi');
+      setState(() {
+        _error = 'Xona yopildi';
+        _match = null;
+      });
+      return;
+    }
+    if (!(d['players'] as Map? ?? const {}).containsKey(_uid)) {
+      // Aloqam uzoq uzilib qolgan — server meni chiqib ketgan deb hisoblagan
+      setState(() {
+        _error = "Aloqa uzilib qolgani uchun o'yin tugadi";
+        _match = null;
+      });
       return;
     }
     final state = d['state'] as String?;
@@ -175,13 +198,42 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
     Clipboard.setData(ClipboardData(text: link));
   }
 
+  /// Ilovasi yopilgan yoki aloqasi uzilgan raqib ismi (o'yin paytida).
+  String? get _awayName {
+    final d = _room;
+    if (d == null || d['state'] != 'playing') return null;
+    final away = (d['away'] as List? ?? const []).where((u) => u != _uid);
+    if (away.isEmpty) return null;
+    return _match?.nameOf(away.first as String);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) _leave();
+        },
+        child: _content(context),
+      );
+
+  Widget _content(BuildContext context) {
     final d = _room;
     final kind = d == null ? null : kOnlineGames[d['game']];
     final match = _match;
     if (match != null && kind != null) {
-      return KeyedSubtree(key: ValueKey('round-$_matchRound'), child: kind.build(match));
+      final away = _awayName;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          KeyedSubtree(key: ValueKey('round-$_matchRound'), child: kind.build(match)),
+          if (away != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              top: MediaQuery.paddingOf(context).top + kToolbarHeight,
+              child: OnlineAwayBanner(key: ValueKey('away-$away'), name: away),
+            ),
+        ],
+      );
     }
     return GameScaffold(
       title: kind == null ? 'Onlayn xona' : "${kind.title} — do'st bilan",

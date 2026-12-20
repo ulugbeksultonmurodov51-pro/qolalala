@@ -159,8 +159,11 @@ class ServerClient {
     _pending.clear();
     if (authError.value != null) return; // Kirish rad etilgan — qayta urinmaymiz
     state.value = ConnState.offline;
+    // Birinchi urinish deyarli darhol: qisqa uzilishda raqib kutib qolmasin
+    final delay = _retry == 0
+        ? const Duration(milliseconds: 500)
+        : Duration(seconds: min(30, 1 << min(_retry, 5)));
     _retry++;
-    final delay = Duration(seconds: min(30, 1 << min(_retry, 5)));
     _retryTimer?.cancel();
     _retryTimer = Timer(delay, _connect);
   }

@@ -43,6 +43,7 @@ Future<void> main() async {
 
   final botUsername = await _fetchBotUsername(botToken);
   final store = Store(dataDir: dataDir);
+  final playPresence = PlayPresence(store);
   final hub = Hub(
     db: store,
     handlers: {...roomHandlers(), ...scoreHandlers(), ...stackHandlers(adminIds), ...playHandlers(adminIds), ...adminHandlers(adminIds)},
@@ -51,7 +52,10 @@ Future<void> main() async {
     botUsername: botUsername,
     appShortName: appShortName,
     adminIds: adminIds,
-  )..onPresence = (uid, online) => updatePresence(store, uid, online);
+  )..onPresence = (uid, online) {
+      updatePresence(store, uid, online);
+      playPresence.update(uid, online);
+    };
 
   // /start ga javob beradigan bot (ochiq manzil ma'lum bo'lsa)
   final bot = botToken.isNotEmpty && publicUrl.startsWith('https://')
@@ -65,7 +69,8 @@ Future<void> main() async {
       : null;
 
   final wsHandler = webSocketHandler((ws, _) => hub.handle(ws),
-      pingInterval: const Duration(seconds: 25));
+      // Jimgina uzilgan ulanish ham tez bilinsin (raqib uzoq kutib qolmaydi)
+      pingInterval: const Duration(seconds: 8));
 
   final hasWeb = Directory(webDir).existsSync();
   final staticHandler = hasWeb
@@ -121,6 +126,7 @@ Future<void> main() async {
 
   Future<void> shutdown() async {
     stdout.writeln("To'xtatilmoqda...");
+    playPresence.dispose();
     store.dispose();
     bot?.uno?.dispose();
     await hub.closeAll();

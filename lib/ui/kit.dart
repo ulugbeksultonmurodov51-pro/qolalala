@@ -359,6 +359,120 @@ class PlayerBadge extends StatelessWidget {
   }
 }
 
+/// "O'ylayapti" belgisi: tepasida to'kilayotgan qum soat, ostida kichik yozuv.
+class ThinkingHint extends StatefulWidget {
+  const ThinkingHint({super.key});
+
+  @override
+  State<ThinkingHint> createState() => _ThinkingHintState();
+}
+
+class _ThinkingHintState extends State<ThinkingHint> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2200))
+        ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) => CustomPaint(
+              size: const Size(16, 20),
+              painter: _HourglassPainter(_c.value),
+            ),
+          ),
+        ),
+        const SizedBox(height: 1),
+        const Text("o'ylayapti",
+            maxLines: 1,
+            style: TextStyle(
+                color: Color(0xFFFFD98A),
+                fontSize: 10,
+                height: 1.1,
+                fontWeight: FontWeight.w700)),
+      ],
+    );
+  }
+}
+
+/// Qum soat: avval qum to'kiladi, keyin soat ag'dariladi va hammasi qaytadan.
+class _HourglassPainter extends CustomPainter {
+  final double t;
+  _HourglassPainter(this.t);
+
+  static const _pour = 0.78;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final v = (t / _pour).clamp(0.0, 1.0);
+    final turn = Curves.easeInOut.transform(((t - _pour) / (1 - _pour)).clamp(0.0, 1.0));
+    canvas.save();
+    canvas.translate(w / 2, h / 2);
+    canvas.rotate(pi * turn);
+    canvas.translate(-w / 2, -h / 2);
+
+    final top = Path()
+      ..moveTo(w * 0.16, h * 0.08)
+      ..lineTo(w * 0.84, h * 0.08)
+      ..lineTo(w * 0.5, h * 0.5)
+      ..close();
+    final bottom = Path()
+      ..moveTo(w * 0.16, h * 0.92)
+      ..lineTo(w * 0.84, h * 0.92)
+      ..lineTo(w * 0.5, h * 0.5)
+      ..close();
+    final glass = Paint()..color = Colors.white.withValues(alpha: 0.18);
+    canvas.drawPath(top, glass);
+    canvas.drawPath(bottom, glass);
+
+    final sand = Paint()..color = const Color(0xFFFFC04D);
+    void fill(Path shape, double from, double to) {
+      canvas.save();
+      canvas.clipPath(shape);
+      canvas.drawRect(Rect.fromLTRB(0, h * from, w, h * to), sand);
+      canvas.restore();
+    }
+
+    fill(top, 0.16 + 0.34 * v, 0.5);
+    fill(bottom, 0.92 - 0.34 * v, 0.92);
+    if (v > 0 && v < 1) {
+      canvas.drawLine(Offset(w * 0.5, h * 0.48), Offset(w * 0.5, h * 0.9),
+          Paint()
+            ..color = sand.color
+            ..strokeWidth = w * 0.08);
+    }
+
+    final frame = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = w * 0.07
+      ..color = Colors.white;
+    canvas.drawPath(top, frame);
+    canvas.drawPath(bottom, frame);
+    final cap = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w * 0.15
+      ..color = const Color(0xFFE8C07A);
+    canvas.drawLine(Offset(w * 0.1, h * 0.06), Offset(w * 0.9, h * 0.06), cap);
+    canvas.drawLine(Offset(w * 0.1, h * 0.94), Offset(w * 0.9, h * 0.94), cap);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _HourglassPainter old) => old.t != t;
+}
+
 /// Katta, yaltiroq sarlavha matni.
 class GlowText extends StatelessWidget {
   final String text;

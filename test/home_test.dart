@@ -30,6 +30,8 @@ void main() {
     expect(chess.right, lessThan(checkers.left));
     expect(find.text("Boshqa o'yinlar"), findsOneWidget);
     expect(stack.top, greaterThan(chess.bottom));
+    expect(stack.width, lessThan(chess.width * 0.75)); // qolganlari kichikroq
+    expect(stack.height, lessThan(chess.height * 0.75));
     await t.pumpWidget(const SizedBox());
   });
 

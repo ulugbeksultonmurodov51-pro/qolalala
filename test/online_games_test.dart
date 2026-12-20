@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:oyinim/games/chess/chess_screen.dart';
 import 'package:oyinim/games/snake/snake_screen.dart';
 import 'package:oyinim/net/online_match.dart';
+import 'package:oyinim/ui/kit.dart';
+import 'package:oyinim/ui/online_away.dart';
 
 /// Server o'rniga: yuborilgan yurishlar ro'yxatga tushadi.
 class FakeMatch {
@@ -59,7 +61,8 @@ void main() {
     await t.tap(find.byKey(const ValueKey('sq-e4')));
     await t.pump();
     expect(f.sent, ['e2e4']);
-    expect(find.text("Raqib o'ylayapti..."), findsOneWidget);
+    expect(find.text('Raqib navbati'), findsOneWidget);
+    expect(find.byType(ThinkingHint), findsOneWidget); // raqib panelida qum soat
 
     // Raqib navbatida bosish hech narsa qilmaydi
     await t.tap(find.byKey(const ValueKey('sq-d2')));
@@ -151,7 +154,7 @@ void main() {
     final f = FakeMatch();
     await t.pumpWidget(MaterialApp(home: ChessScreen(online: f.build(iAmFirst: false))));
     await t.pump();
-    expect(find.text("Raqib o'ylayapti..."), findsOneWidget);
+    expect(find.text('Raqib navbati'), findsOneWidget);
     f.moves.value = ['d2d4'];
     await t.pump();
     expect(find.text('Sizning navbatingiz'), findsOneWidget);
@@ -166,6 +169,16 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets("raqib uzilsa: ismi va qolgan vaqt ko'rinadi", (t) async {
+    await t.pumpWidget(const MaterialApp(home: Scaffold(body: OnlineAwayBanner(name: 'Ali'))));
+    expect(find.text("Ali o'yindan chiqdi"), findsOneWidget);
+    expect(find.text('15 s kutamiz'), findsOneWidget);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 5500));
+    expect(find.text('10 s kutamiz'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets("shashka onlayn: qora o'yinchi — raqib yurishi qo'llanadi, o'z yurishi yuboriladi", (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.5;
@@ -173,7 +186,7 @@ void main() {
     final f = FakeMatch();
     await t.pumpWidget(MaterialApp(home: CheckersScreen(online: f.build(iAmFirst: false))));
     await t.pump();
-    expect(find.text("Ali o'ylayapti…"), findsOneWidget);
+    expect(find.text('Ali navbati'), findsOneWidget);
     f.moves.value = ['${sq(5, 2)}-${sq(4, 3)}'];
     await t.pump(const Duration(milliseconds: 800));
     expect(find.textContaining('Sizning navbatingiz'), findsOneWidget);
@@ -182,7 +195,7 @@ void main() {
     await t.tap(find.byKey(ValueKey('sq-${sq(3, 4)}')));
     await t.pump(const Duration(milliseconds: 100));
     expect(f.sent, ['${sq(2, 5)}-${sq(3, 4)}']);
-    expect(find.text("Ali o'ylayapti…"), findsOneWidget);
+    expect(find.text('Ali navbati'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

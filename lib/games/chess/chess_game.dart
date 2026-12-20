@@ -81,6 +81,24 @@ class ChessGame {
     loadFen(fen);
   }
 
+  /// Mustaqil nusxa: undagi hisob-kitob asl o'yinga ta'sir qilmaydi.
+  ChessGame copy() {
+    final g = ChessGame()
+      ..board = [...board]
+      ..turn = turn
+      ..castling = castling
+      ..ep = ep
+      ..halfmove = halfmove
+      ..fullmove = fullmove
+      ..standardStart = standardStart;
+    g._undo.addAll(_undo);
+    g._keys
+      ..clear()
+      ..addAll(_keys);
+    g.san.addAll(san);
+    return g;
+  }
+
   void loadFen(String fen) {
     standardStart = fen == startFen;
     final parts = fen.trim().split(RegExp(r'\s+'));
@@ -491,12 +509,17 @@ class ChessGame {
     if (depth == 0) return stand;
     if (stand >= beta) return beta;
     if (stand > alpha) alpha = stand;
-    final captures = legalMoves()
+    final us = turn;
+    final captures = _pseudo()
         .where((m) => board[m.to].isNotEmpty || m.enPassant || m.promo != null)
         .toList()
       ..sort((a, b) => _order(b) - _order(a));
     for (final m in captures) {
       _make(m);
+      if (inCheck(us)) {
+        _unmake();
+        continue;
+      }
       final s = -_quiesce(-beta, -alpha, depth - 1);
       _unmake();
       if (s >= beta) return beta;
@@ -505,20 +528,78 @@ class ChessGame {
     return alpha;
   }
 
+  /// Kamida bitta qoidaga mos yurish bormi (hammasini tuzmasdan).
+  bool _hasLegalMove() {
+    final us = turn;
+    for (final m in _pseudo()) {
+      _make(m);
+      final ok = !inCheck(us);
+      _unmake();
+      if (ok) return true;
+    }
+    return false;
+  }
+
   int _search(int depth, int alpha, int beta, int ply) {
-    final moves = legalMoves();
-    if (moves.isEmpty) return inCheck() ? -100000 + ply : 0;
-    if (halfmove >= 100) return 0;
-    if (depth == 0) return _quiesce(alpha, beta, 4);
-    moves.sort((a, b) => _order(b) - _order(a));
+    if (depth == 0 || halfmove >= 100) {
+      if (!_hasLegalMove()) return inCheck() ? -100000 + ply : 0;
+      return halfmove >= 100 ? 0 : _quiesce(alpha, beta, 4);
+    }
+    // Qoidaga moslik yurish navbati kelganda tekshiriladi: ko'pincha birinchi
+    // yurishlardayoq qirqiladi, qolganini tekshirish shart bo'lmaydi
+    final us = turn;
+    var any = false;
+    final moves = _pseudo()..sort((a, b) => _order(b) - _order(a));
     for (final m in moves) {
       _make(m);
+      if (inCheck(us)) {
+        _unmake();
+        continue;
+      }
+      any = true;
       final s = -_search(depth - 1, -beta, -alpha, ply + 1);
       _unmake();
       if (s >= beta) return beta;
       if (s > alpha) alpha = s;
     }
+    if (!any) return inCheck() ? -100000 + ply : 0;
     return alpha;
+  }
+
+  // ---------------------------------------------------------------- yurish bahosi
+
+  /// Bahodan katta son (mat — taxminan 100000).
+  static const infinity = 1000000;
+
+  /// Yurishlar kuchliroq ko'rinadiganidan boshlab.
+  List<ChessMove> ordered(Iterable<ChessMove> moves) =>
+      moves.toList()..sort((a, b) => _order(b) - _order(a));
+
+  /// [m] dan keyingi baho, yuruvchi tomonidan (santipeshkada).
+  /// [alpha] dan yaxshi bo'lmasa — aniq qiymat o'rniga [alpha] qaytadi (tezroq).
+  int scoreAfter(ChessMove m, {int alpha = -infinity}) {
+    _make(m);
+    final s = -_search(2, -infinity, -alpha, 1);
+    _unmake();
+    return s;
+  }
+
+  /// [m] — donani qurbon qilish: raqib uni arzonroq donasi bilan yoki bepul ola oladi.
+  bool isSacrifice(ChessMove m) {
+    final type = board[m.from].toLowerCase();
+    if (type == 'p' || type == 'k') return false;
+    final value = _value[type]!;
+    final taken = board[m.to].isEmpty ? 0 : _value[board[m.to].toLowerCase()]!;
+    if (value - taken < 200) return false;
+    _make(m);
+    final takers = [
+      for (final x in legalMoves())
+        if (x.to == m.to)
+          board[x.from].toLowerCase() == 'k' ? infinity : _value[board[x.from].toLowerCase()]!,
+    ];
+    final defended = isAttacked(m.to, turn == 'w' ? 'b' : 'w');
+    _unmake();
+    return takers.isNotEmpty && (!defended || takers.reduce(min) <= value - 150);
   }
 
   /// Kompyuter yurishi. [level]: 1 oson, 2 o'rta, 3 qiyin.

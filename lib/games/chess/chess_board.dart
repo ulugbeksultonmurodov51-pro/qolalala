@@ -2,8 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import 'chess_book.dart';
 import 'chess_game.dart';
+import 'chess_judge.dart';
 import 'chess_pieces.dart';
 
 /// Taxta ranglari.
@@ -34,18 +34,34 @@ class _Ghost {
   const _Ghost(this.id, this.piece, this.sq);
 }
 
-/// Oxirgi yurish turi: rangi va burchakdagi belgisi.
+/// Stiker: katak rangi va burchakdagi belgisi ([icon] yoki [text]).
 class _Accent {
   final Color color;
   final IconData? icon;
-  const _Accent(this.color, [this.icon]);
+  final String? text;
+  const _Accent(this.color, {this.icon, this.text});
 
+  bool get hasBadge => icon != null || text != null;
+
+  /// Yurish hali baholanmagan — belgisiz.
   static const plain = _Accent(Color(0xFFFFEE8A));
-  static const book = _Accent(Color(0xFFFF9950), Icons.menu_book_rounded);
-  static const castle = _Accent(Color(0xFF5FB4F2), Icons.castle_rounded);
-  static const promotion = _Accent(Color(0xFFB98BF5), Icons.auto_awesome_rounded);
-  static const check = _Accent(Color(0xFFFF7A59), Icons.priority_high_rounded);
-  static const mate = _Accent(Color(0xFF78DD6C), Icons.star_rounded);
+
+  /// Mot bo'lgan shoh.
+  static const mated = _Accent(Color(0xFFE5203A), text: '#');
+
+  static _Accent of(MoveMark? mark) => switch (mark) {
+        null => plain,
+        MoveMark.book => const _Accent(Color(0xFFFF9950), icon: Icons.menu_book_rounded),
+        MoveMark.brilliant => const _Accent(Color(0xFF2CC9B5), text: '!!'),
+        MoveMark.great => const _Accent(Color(0xFF5FA8E8), text: '!'),
+        MoveMark.best => const _Accent(Color(0xFF78DD6C), icon: Icons.star_rounded),
+        MoveMark.excellent => const _Accent(Color(0xFF9BD65B), icon: Icons.thumb_up_rounded),
+        MoveMark.good => const _Accent(Color(0xFFA9CC8E), icon: Icons.check_rounded),
+        MoveMark.inaccuracy => const _Accent(Color(0xFFF5CE3E), text: '?!'),
+        MoveMark.mistake => const _Accent(Color(0xFFFF8A2B), text: '?'),
+        MoveMark.miss => const _Accent(Color(0xFFFF6F61), icon: Icons.close_rounded),
+        MoveMark.blunder => const _Accent(Color(0xFFF0303F), text: '??'),
+      };
 }
 
 /// Animatsiyali shaxmat taxtasi. Ota-ekran har qayta chizilganda [game] bilan solishtiradi
@@ -56,12 +72,16 @@ class ChessBoardView extends StatefulWidget {
   final int? selected;
   final ValueChanged<int> onTap;
 
+  /// Oxirgi yurish bahosi (hali hisoblanmagan bo'lsa null).
+  final MoveMark? mark;
+
   const ChessBoardView({
     super.key,
     required this.game,
     required this.onTap,
     this.flipped = false,
     this.selected,
+    this.mark,
   });
 
   @override
@@ -175,15 +195,6 @@ class _ChessBoardViewState extends State<ChessBoardView> {
     _fxCapture = free.isNotEmpty;
   }
 
-  _Accent _accent(ChessMove last, bool check, bool mate) {
-    if (mate) return _Accent.mate;
-    if (last.castle) return _Accent.castle;
-    if (last.promo != null) return _Accent.promotion;
-    if (check) return _Accent.check;
-    if (isBookPosition(widget.game)) return _Accent.book;
-    return _Accent.plain;
-  }
-
   @override
   Widget build(BuildContext context) {
     final g = widget.game;
@@ -191,7 +202,7 @@ class _ChessBoardViewState extends State<ChessBoardView> {
     final check = g.inCheck();
     final mate = check && legal.isEmpty;
     final last = g.lastMove;
-    final accent = last == null ? _Accent.plain : _accent(last, check, mate);
+    final accent = _Accent.of(widget.mark);
     final targets = {
       for (final m in legal)
         if (m.from == widget.selected) m.to: m,
@@ -251,8 +262,14 @@ class _ChessBoardViewState extends State<ChessBoardView> {
                 popIn: t.popIn,
               ),
             if (last != null && _fxOn) _sparkles(pos(last.to), s, accent.color),
-            if (last != null && accent.icon != null)
-              _badge('badge-$_fx-$last', pos(last.to), s, accent),
+            if (last != null && accent.hasBadge)
+              _badge('badge-$_fx-$last', pos(last.to), s, accent,
+                  // Kitob yurishi darhol ma'lum — dona yetib borishini kutadi
+                  wait: widget.mark == MoveMark.book),
+            if (mate) ...[
+              _badge('mated-$_fx', pos(g.kingSquare(g.turn)), s, _Accent.mated, wait: true),
+              _winner(pos(g.kingSquare(g.turn == 'w' ? 'b' : 'w')), s),
+            ],
           ]);
         }),
       ),
@@ -370,7 +387,52 @@ class _ChessBoardViewState extends State<ChessBoardView> {
         ),
       );
 
-  Widget _badge(String key, Offset p, double s, _Accent accent) {
+  /// Mot: yutgan shoh tepasidagi "WINNER" yorlig'i.
+  Widget _winner(Offset p, double s) {
+    final w = s * 2.2, h = s * 0.48;
+    return Positioned(
+      key: const ValueKey('winner'),
+      left: (p.dx + s / 2 - w / 2).clamp(1.0, s * 8 - w - 1),
+      top: max(p.dy - h * 0.7, 1.0),
+      width: w,
+      height: h,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 900),
+          curve: const Interval(0.4, 1, curve: Curves.elasticOut),
+          builder: (_, v, child) => Transform.scale(scale: v, child: child),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(h),
+              gradient: const LinearGradient(colors: [Color(0xFFFFD75E), Color(0xFFF09A1A)]),
+              border: Border.all(color: Colors.white, width: max(1.2, s * 0.035)),
+              boxShadow: const [BoxShadow(color: Color(0xAAFFB52E), blurRadius: 14)],
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: s * 0.14, vertical: s * 0.05),
+              child: const FittedBox(
+                child: Row(
+                  children: [
+                    Icon(Icons.emoji_events_rounded, color: Colors.white, size: 20),
+                    SizedBox(width: 4),
+                    Text('WINNER',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            letterSpacing: 0.6,
+                            fontWeight: FontWeight.w900)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _badge(String key, Offset p, double s, _Accent accent, {bool wait = false}) {
     final d = s * 0.5;
     return Positioned(
       key: ValueKey(key),
@@ -382,8 +444,8 @@ class _ChessBoardViewState extends State<ChessBoardView> {
       child: IgnorePointer(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: _fxOn ? 0 : 1, end: 1),
-          duration: const Duration(milliseconds: 620),
-          curve: const Interval(0.45, 1, curve: Curves.easeOutBack),
+          duration: Duration(milliseconds: wait ? 620 : 320),
+          curve: wait ? const Interval(0.45, 1, curve: Curves.easeOutBack) : Curves.easeOutBack,
           builder: (_, v, child) => Transform.scale(scale: v, child: child),
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -394,7 +456,16 @@ class _ChessBoardViewState extends State<ChessBoardView> {
                 BoxShadow(color: Colors.black38, blurRadius: 4, offset: Offset(0, 2)),
               ],
             ),
-            child: Icon(accent.icon, color: Colors.white, size: d * 0.6),
+            child: accent.text == null
+                ? Icon(accent.icon, color: Colors.white, size: d * 0.6)
+                : Padding(
+                    padding: EdgeInsets.all(d * 0.12),
+                    child: FittedBox(
+                      child: Text(accent.text!,
+                          style: const TextStyle(
+                              color: Colors.white, height: 1.1, fontWeight: FontWeight.w900)),
+                    ),
+                  ),
           ),
         ),
       ),

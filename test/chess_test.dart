@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oyinim/games/chess/chess_book.dart';
 import 'package:oyinim/games/chess/chess_screen.dart';
 import 'package:oyinim/games/chess/chess_game.dart';
+import 'package:oyinim/games/chess/chess_judge.dart';
 import 'package:oyinim/games/chess/chess_pieces.dart';
 
 void main() {
@@ -157,6 +158,77 @@ void main() {
     expect(isBookPosition(g), isTrue);
     g.playUci('d1h5');
     expect(isBookPosition(g), isFalse);
+  });
+
+  group('yurish bahosi', () {
+    MoveMark judge(List<String> moves, [String fen = ChessGame.startFen]) {
+      final g = ChessGame(fen);
+      for (final m in moves) {
+        expect(g.playUci(m), isTrue, reason: m);
+      }
+      final before = g.board.join(',');
+      final j = MoveJudge(g);
+      MoveMark? mark;
+      while (mark == null) {
+        mark = j.work();
+      }
+      expect(g.board.join(','), before); // asl o'yin o'zgarmaydi
+      expect(g.moveCount, moves.length);
+      return mark;
+    }
+
+    test("har bir yurish baholanadi: 1 yurishda mat berish — ??, matni qo'yish — ★", () {
+      const start = ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4'];
+      expect(judge([...start, 'g8f6']), MoveMark.blunder);
+      expect(judge([...start, 'g7g6']), MoveMark.best);
+      expect(judge([...start, 'g8f6', 'h5f7']), MoveMark.best);
+      expect(judge([...start, 'g8f6', 'h5h3']), MoveMark.miss);
+    });
+
+    test("Opera partiyasi: mat oldidan farzin qurboni — !!", () {
+      const moves =
+          'e2e4 e7e5 g1f3 d7d6 d2d4 c8g4 d4e5 g4f3 d1f3 d6e5 f1c4 g8f6 f3b3 d8e7 b1c3 c7c6 '
+          'c1g5 b7b5 c3b5 c6b5 c4b5 b8d7 e1c1 a8d8 d1d7 d8d7 h1d1 e7e6 b5d7 f6d7 b3b8';
+      expect(judge(moves.split(' ')), MoveMark.brilliant);
+    });
+
+    test("himoyasiz farzinni olmaslik — xato, olish — ★", () {
+      const fen = '4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1';
+      expect(judge(['e4d5'], fen), MoveMark.best);
+      expect(judge(['e1f1'], fen), MoveMark.blunder);
+    });
+  });
+
+  testWidgets("stiker debyutdan keyin ham chiqadi, motda WINNER, keyin natija oynasi", (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.5;
+    addTearDown(t.view.reset);
+    final g = ChessGame();
+    for (final m in ['f2f3', 'e7e5']) {
+      g.playUci(m);
+    }
+    await t.pumpWidget(MaterialApp(home: ChessScreen(initialGame: g)));
+    Future<void> move(String from, String to) async {
+      await t.tap(find.byKey(ValueKey('sq-$from')));
+      await t.pump();
+      await t.tap(find.byKey(ValueKey('sq-$to')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 400));
+    }
+
+    await move('g2', 'g4');
+    expect(find.text('??'), findsOneWidget);
+    expect(find.byKey(const ValueKey('winner')), findsNothing);
+    await move('d8', 'h4');
+    expect(g.result, ChessResult.checkmate);
+    expect(find.byKey(const ValueKey('winner')), findsOneWidget);
+    expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+    expect(find.text("Yana o'ynash"), findsNothing); // oyna taxtani darhol to'smaydi
+    await t.pump(const Duration(seconds: 3));
+    expect(find.text("Yana o'ynash"), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets("rokirovka: shohni tanlab ruxni bossa ham bo'ladi, ikkala dona siljiydi, qaytadi", (t) async {

@@ -83,6 +83,36 @@ void main() {
     db.dispose();
   });
 
+  test("ilova yopilsa: raqib darhol biladi, qaytsa davom etadi, qaytmasa raqib yutadi", () async {
+    final db = Store();
+    final presence = PlayPresence(db, wait: const Duration(milliseconds: 60));
+    final code = (call(db, 'tg1', 'play.create', {'game': 'chess'}) as Map)['code'] as String;
+    call(db, 'tg2', 'play.join', {'code': code});
+    Map<String, dynamic> room() => db.get('play/$code')!;
+
+    presence.update('tg2', false); // kutish xonasida — xona buzilmaydi
+    expect(room()['away'], isNull);
+    for (final u in ['tg1', 'tg2']) {
+      call(db, u, 'play.ready', {'code': code, 'ready': true});
+    }
+
+    presence.update('tg2', false);
+    expect(room()['away'], ['tg2']);
+    expect(room()['state'], 'playing');
+    presence.update('tg2', true); // qaytdi
+    expect(room()['away'], isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(room()['state'], 'playing');
+
+    presence.update('tg2', false);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(room()['state'], 'done');
+    expect(room()['left'], 'tg2');
+    expect((room()['players'] as Map).keys, ['tg1']);
+    presence.dispose();
+    db.dispose();
+  });
+
   test("o'yin paytida chiqib ketsa — tugaydi; snake holati alohida hujjatda", () {
     final db = Store();
     final code = (call(db, 'tg111', 'play.create', {'game': 'snake'}) as Map)['code'] as String;

@@ -371,15 +371,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               padding: EdgeInsets.fromLTRB(side, 10, side, 24),
               sliver: SliverGrid(
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 14,
-                  crossAxisSpacing: 14,
-                  childAspectRatio: 0.95,
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 0.82,
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, i) => _appear(
                     i + featured.length,
-                    _GameTile(info: others[i], loop: _loop),
+                    _GameTile(info: others[i], loop: _loop, compact: true),
                   ),
                   childCount: others.length,
                 ),
@@ -395,7 +395,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 class _GameTile extends StatefulWidget {
   final _GameInfo info;
   final Animation<double> loop;
-  const _GameTile({required this.info, required this.loop});
+
+  /// Kichik kartochka ("Boshqa o'yinlar").
+  final bool compact;
+  const _GameTile({required this.info, required this.loop, this.compact = false});
 
   @override
   State<_GameTile> createState() => _GameTileState();
@@ -453,7 +456,7 @@ class _GameTileState extends State<_GameTile> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.all(widget.compact ? 8 : 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -468,18 +471,19 @@ class _GameTileState extends State<_GameTile> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      SizedBox(height: widget.compact ? 4 : 8),
                       Text(g.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: Colors.white,
-                            fontSize: 17,
+                            fontSize: widget.compact ? 12.5 : 17,
                             fontWeight: FontWeight.w900,
                           )),
-                      const SizedBox(height: 4),
+                      SizedBox(height: widget.compact ? 3 : 4),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: widget.compact ? 6 : 8, vertical: widget.compact ? 2 : 3),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(10),
@@ -487,7 +491,8 @@ class _GameTileState extends State<_GameTile> {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(g.tag,
-                              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                              style: TextStyle(
+                                  color: Colors.white70, fontSize: widget.compact ? 9.5 : 11)),
                         ),
                       ),
                     ],

@@ -247,7 +247,7 @@ class _CheckersScreenState extends State<CheckersScreen>
     if (g.winner == 'draw') return 'Durang';
     if (g.finished) return g.winner == _me ? 'Siz yutdingiz!' : '$_foe yutdi';
     if (g.turn == _ai) {
-      return _online == null ? "Kompyuter o'ylayapti…" : "$_foe o'ylayapti…";
+      return '$_foe navbati';
     }
     if (g.chain != null) return 'Urishni davom ettiring';
     if (g.mustCapture) return 'Sizning navbatingiz — urish majburiy';
@@ -274,6 +274,7 @@ class _CheckersScreenState extends State<CheckersScreen>
     final g = _game;
     final status = _status();
     final urgent = _myTurn && g.mustCapture;
+    final thinking = !g.finished && g.turn == _ai && _online?.left.value == null;
 
     return GameScaffold(
       title: 'Shashka',
@@ -300,11 +301,25 @@ class _CheckersScreenState extends State<CheckersScreen>
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: _badge(_ai),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Raqib o'ylayotganda — uning tepasida qum soat
+                              SizedBox(
+                                height: 36,
+                                child: thinking
+                                    ? const Padding(
+                                        padding: EdgeInsets.only(left: 12),
+                                        child: ThinkingHint(),
+                                      )
+                                    : null,
+                              ),
+                              _badge(_ai),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 10),

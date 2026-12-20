@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -8,7 +9,9 @@ import '../../ui/kit.dart';
 import '../../ui/online_undo.dart';
 import '../../ui/setup.dart';
 import 'chess_board.dart';
+import 'chess_book.dart';
 import 'chess_game.dart';
+import 'chess_judge.dart';
 import 'chess_pieces.dart';
 import '../../net/online_match.dart';
 
@@ -98,6 +101,70 @@ class _ChessScreenState extends State<ChessScreen> {
 
   bool get _waitingOpponent => _online != null && _game.turn != _myColor;
 
+  // ---- stikerlar
+  /// Baholangan yurishlar: yurishlar ketma-ketligi -> oxirgi yurish bahosi.
+  final _marks = <String, MoveMark>{};
+  Timer? _judgeTimer;
+
+  /// Baholash ketayotgan bo'lsa — tugaganda bajariladi (kompyuter shuni kutadi).
+  Completer<void>? _judged;
+
+  String get _line => _game.uciMoves.join(' ');
+
+  /// Mot bo'lganda natija oynasi biroz kech chiqadi — taxtada "WINNER" ko'rinib qolsin.
+  bool _showEnd = false;
+  Timer? _endTimer;
+
+  /// Taxtada yurish qilindi yoki qaytarildi.
+  void _afterMove() {
+    _judgeLast();
+    if (_game.result == ChessResult.playing) {
+      _endTimer?.cancel();
+      _endTimer = null;
+      _showEnd = false;
+    } else if (_game.result != ChessResult.checkmate) {
+      _showEnd = true;
+    } else if (!_showEnd) {
+      _endTimer ??= Timer(const Duration(milliseconds: 2400), () {
+        _endTimer = null;
+        if (mounted) setState(() => _showEnd = true);
+      });
+    }
+  }
+
+  void _stopJudge() {
+    _judgeTimer?.cancel();
+    _judgeTimer = null;
+    _judged?.complete();
+    _judged = null;
+  }
+
+  void _judgeLast() {
+    _stopJudge();
+    if (!_game.canUndo) return;
+    final line = _line;
+    if (_marks.containsKey(line)) return;
+    if (isBookPosition(_game)) {
+      _marks[line] = MoveMark.book;
+      return;
+    }
+    final judge = MoveJudge(_game);
+    _judged = Completer<void>();
+    void tick() {
+      if (!mounted) return;
+      final mark = judge.work();
+      if (mark == null) {
+        _judgeTimer = Timer(Duration.zero, tick);
+        return;
+      }
+      setState(() => _marks[line] = mark);
+      _stopJudge();
+    }
+
+    // Avval dona joyiga silliq yetib borsin
+    _judgeTimer = Timer(const Duration(milliseconds: 360), tick);
+  }
+
   void _syncOnline() {
     final o = _online;
     if (o == null) return;
@@ -128,6 +195,7 @@ class _ChessScreenState extends State<ChessScreen> {
     if (changed) {
       HapticFeedback.selectionClick();
       setState(() => _selected = null);
+      _afterMove();
     }
     _checkEnd();
   }
@@ -156,6 +224,8 @@ class _ChessScreenState extends State<ChessScreen> {
   void dispose() {
     _online?.moves.removeListener(_syncOnline);
     _online?.left.removeListener(_onLeft);
+    _stopJudge();
+    _endTimer?.cancel();
     super.dispose();
   }
 
@@ -167,20 +237,28 @@ class _ChessScreenState extends State<ChessScreen> {
     _online?.moves.addListener(_syncOnline);
     _online?.left.addListener(_onLeft);
     if (_online != null) WidgetsBinding.instance.addPostFrameCallback((_) => _syncOnline());
+    _showEnd = _game.result != ChessResult.playing;
+    _judgeLast();
     _maybeAi();
   }
 
   Future<void> _maybeAi() async {
     if (!_aiTurn || _game.result != ChessResult.playing) return;
     setState(() => _thinking = true);
-    // Donam joyiga yetib borsin va "o'ylayapti" ko'rinsin, keyin hisoblaymiz
+    // Donam joyiga yetib borsin, stikeri va "o'ylayapti" ko'rinsin, keyin hisoblaymiz
     final game = _game;
-    await Future.delayed(const Duration(milliseconds: 450));
+    final judged = _judged;
+    if (judged != null) {
+      await judged.future;
+      if (!mounted || game != _game) return;
+    }
+    await Future.delayed(Duration(milliseconds: judged == null ? 450 : 650));
     if (!mounted || game != _game) return; // shu orada qaytadan boshlangan
     final m = game.bestMove(widget.level);
     if (m != null) game.play(m);
     HapticFeedback.selectionClick();
     setState(() => _thinking = false);
+    _afterMove();
   }
 
   Future<void> _tap(int sq) async {
@@ -209,6 +287,7 @@ class _ChessScreenState extends State<ChessScreen> {
         Telegram.haptic();
         HapticFeedback.selectionClick();
         setState(() => _selected = null);
+        _afterMove();
         if (_online != null) {
           _log.add(move.toString());
           _online!.send(move.toString());
@@ -258,6 +337,7 @@ class _ChessScreenState extends State<ChessScreen> {
       if (widget.vsAi && _aiTurn) _game.undo();
       _selected = null;
     });
+    _afterMove();
   }
 
   void _restart() {
@@ -266,6 +346,7 @@ class _ChessScreenState extends State<ChessScreen> {
       _selected = null;
       _thinking = false;
     });
+    _afterMove();
     _maybeAi();
   }
 
@@ -280,10 +361,10 @@ class _ChessScreenState extends State<ChessScreen> {
       ChessResult.repetition => 'Durang (uch marta takrorlandi)',
       ChessResult.material => "Durang (matga dona yetmaydi)",
       ChessResult.playing => _thinking
-          ? "Kompyuter o'ylayapti..."
+          ? 'Kompyuter navbati'
           : _online != null
               ? (_waitingOpponent
-                  ? "Raqib o'ylayapti...${_game.inCheck() ? ' — SHAX!' : ''}"
+                  ? 'Raqib navbati${_game.inCheck() ? ' — SHAX!' : ''}'
                   : 'Sizning navbatingiz${_game.inCheck() ? ' — SHAX!' : ''}')
               : '$side navbati${_game.inCheck() ? ' — SHAX!' : ''}',
     };
@@ -319,6 +400,8 @@ class _ChessScreenState extends State<ChessScreen> {
     final captured = _game.capturedPieces(color == 'w' ? 'b' : 'w');
     final adv = _material() * (color == 'w' ? 1 : -1);
     final isAi = widget.vsAi && color != widget.humanColor;
+    final thinking = active &&
+        (isAi ? _thinking : _online != null && color != _myColor && _online!.left.value == null);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
@@ -355,6 +438,8 @@ class _ChessScreenState extends State<ChessScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(_playerName(color),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         color: Colors.white,
                         fontWeight: active ? FontWeight.w800 : FontWeight.w600)),
@@ -376,12 +461,7 @@ class _ChessScreenState extends State<ChessScreen> {
               ],
             ),
           ),
-          if (active && _thinking && isAi)
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE8C07A)),
-            ),
+          if (thinking) const ThinkingHint(),
         ],
       ),
     );
@@ -432,6 +512,7 @@ class _ChessScreenState extends State<ChessScreen> {
                     game: _game,
                     flipped: _flipped,
                     selected: _selected,
+                    mark: _marks[_line],
                     onTap: _tap,
                   ),
                 ),
@@ -482,7 +563,7 @@ class _ChessScreenState extends State<ChessScreen> {
           }),
           if (_online != null && result == ChessResult.playing)
             Positioned(left: 12, right: 12, bottom: 12, child: OnlineUndoPanel(match: _online!)),
-          if (result != ChessResult.playing || _online?.left.value != null)
+          if (result == ChessResult.playing ? _online?.left.value != null : _showEnd)
             Positioned.fill(
               child: WinOverlay(
                 title: _online?.left.value != null && result == ChessResult.playing

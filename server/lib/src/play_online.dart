@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'context.dart';
@@ -21,7 +22,8 @@ const kTurnGames = {'chess', 'checkers'};
 ///   game, host, state: lobby | playing | done, round, first (birinchi yuruvchi),
 ///   players: {uid: {name, order, ready}}, moves: [yurish matni, ...],
 ///   startAt, serverNow, left (chiqib ketgan o'yinchi),
-///   undoBy (yurishni qaytarishni so'ragan o'yinchi), undoNo (rad etilgan payt)
+///   undoBy (yurishni qaytarishni so'ragan o'yinchi), undoNo (rad etilgan payt),
+///   away: [uid, ...] — o'yin paytida aloqasi uzilganlar ([PlayPresence])
 ///
 /// Navbatli o'yinlarda server faqat navbat tartibini tekshiradi va yurishni
 /// tarqatadi — qoidalarni har bir telefon o'zi tekshiradi (bir xil mantiq).
@@ -108,6 +110,7 @@ Object? _ready(Ctx c, Map<String, dynamic> p) {
     d['state'] = 'playing';
     d['moves'] = <String>[];
     d['left'] = null;
+    d['away'] = <String>[];
     d['undoBy'] = null;
     d['undoNo'] = null;
     d['serverNow'] = now;
@@ -238,20 +241,71 @@ Object? _leave(Ctx c, Map<String, dynamic> p) {
   final path = '$kPlay/$code';
   c.db.delete('$kPlayState/$code/${c.uid}');
   final d = c.db.get(path);
-  if (d == null) return null;
+  if (d != null) _drop(c.db, path, d, c.uid);
+  return null;
+}
+
+/// O'yinchini xonadan chiqaradi.
+void _drop(Store db, String path, Map<String, dynamic> d, String uid) {
   final players = _players(d);
-  if (players.remove(c.uid) == null) return null;
+  if (players.remove(uid) == null) return;
   if (players.isEmpty) {
-    c.db.delete(path);
-    return null;
+    db.delete(path);
+    return;
   }
-  if (d['host'] == c.uid) d['host'] = players.keys.first;
+  if (d['host'] == uid) d['host'] = players.keys.first;
+  d['away'] = _away(d)..remove(uid);
   // O'yin paytida chiqsa: navbatli o'yinda raqib yutadi
   if (d['state'] == 'playing') {
-    d['left'] = c.uid;
+    d['left'] = uid;
     d['undoBy'] = null;
     if (kTurnGames.contains(d['game']) || players.length < 2) d['state'] = 'done';
   }
-  _save(c, d);
-  return null;
+  db.set(path, d);
+}
+
+List<String> _away(Map<String, dynamic> d) => [...(d['away'] as List? ?? const []).cast<String>()];
+
+/// Uzilgan o'yinchini kutish vaqti (ilovadagi `kAwaySeconds` bilan bir xil).
+const kAwayWait = Duration(seconds: 15);
+
+/// O'yin paytida ilovani yopgan yoki aloqasi uzilgan o'yinchilar.
+///
+/// Uzilishi bilan `away` ga yoziladi — raqib darhol xabar topadi. [wait] ichida
+/// qaytmasa, "chiqish" bosgandek xonadan chiqariladi va raqib yutadi.
+class PlayPresence {
+  final Store db;
+  final Duration wait;
+  final _timers = <String, Timer>{};
+
+  PlayPresence(this.db, {this.wait = kAwayWait});
+
+  void update(String uid, bool online) {
+    for (final path in db.pathsIn(kPlay)) {
+      final d = db.get(path)!;
+      if (!_players(d).containsKey(uid)) continue;
+      final key = '$path $uid';
+      final away = _away(d);
+      _timers.remove(key)?.cancel();
+      if (online) {
+        if (away.remove(uid)) db.set(path, d..['away'] = away);
+      } else if (d['state'] == 'playing') {
+        if (!away.contains(uid)) db.set(path, d..['away'] = [...away, uid]);
+        _timers[key] = Timer(wait, () {
+          _timers.remove(key);
+          final now = db.get(path);
+          if (now == null || now['state'] != 'playing' || !_away(now).contains(uid)) return;
+          db.delete('$kPlayState/${now['code']}/$uid');
+          _drop(db, path, now, uid);
+        });
+      }
+    }
+  }
+
+  void dispose() {
+    for (final t in _timers.values) {
+      t.cancel();
+    }
+    _timers.clear();
+  }
 }
